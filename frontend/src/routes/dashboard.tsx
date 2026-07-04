@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Languages, History, BookMarked, Code2, Settings,
-  Upload, FileText, Search, Bell, MoreHorizontal, Check, Clock, ArrowLeftRight,
+  Upload, FileText, Search, Bell, Check, Clock, ArrowLeftRight,
 } from "lucide-react";
 
 export const Route = createFileRoute("/dashboard")({
@@ -25,16 +25,74 @@ const navItems = [
   { id: "Settings", icon: Settings, label: "Cài đặt" },
 ];
 
-const recents = [
-  { name: "Q3-Financial-Report.pdf", lang: "EN → ES", time: "2 phút trước", status: "done", size: "2.4 MB" },
-  { name: "Product-Spec.docx", lang: "EN → JA", time: "1 giờ trước", status: "done", size: "840 KB" },
-  { name: "Pitch-Deck.pptx", lang: "EN → DE", time: "3 giờ trước", status: "done", size: "12.6 MB" },
-  { name: "User-Manual.pdf", lang: "EN → FR", time: "Hôm qua", status: "done", size: "5.1 MB" },
-];
+type Task = {
+  id: string;
+  status: "processing" | "done" | "error";
+  progress: number;
+  stage: string;
+  file_name: string;
+  lang_in: string;
+  lang_out: string;
+  created_at?: number;
+  size_bytes?: number;
+};
+
+function formatSize(bytes: number) {
+  if (!bytes) return "0 Bytes";
+  const k = 1024;
+  const sizes = ["Bytes", "KB", "MB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
+}
+
+function timeAgo(timestamp?: number) {
+  if (!timestamp) return "";
+  const diffSec = Date.now() / 1000 - timestamp;
+  if (diffSec < 60) return "Vừa xong";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} phút trước`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} giờ trước`;
+  if (diffSec < 172800) return "Hôm qua";
+  return `${Math.floor(diffSec / 86400)} ngày trước`;
+}
 
 function Dashboard() {
   const [activeTab, setActiveTab] = useState("Dashboard");
   const activeLabel = navItems.find((n) => n.id === activeTab)?.label ?? activeTab;
+
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [settings, setSettings] = useState({
+    ollama_model: "qwen2.5:8b",
+    ollama_url: "http://localhost:11434/v1",
+    api_key: "ollama",
+    mineru_api: "",
+    no_think: false,
+    modal_vllm_url: "",
+    modal_mineru_url: "",
+    modal_gpu_token: "",
+    use_cloud: false,
+    cloud_model: "Qwen/Qwen3.6-35B-A3B",
+  });
+  const [settingsLoading, setSettingsLoading] = useState(true);
+
+  // Fetched once here (not inside the conditionally-rendered tabs) so
+  // switching tabs doesn't re-trigger a full loading-spinner flash.
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((data) => setSettings(data))
+      .catch(() => toast.error("Không tải được cài đặt"))
+      .finally(() => setSettingsLoading(false));
+
+    const fetchTasks = () => {
+      fetch("/api/tasks")
+        .then((res) => res.json())
+        .then((data) => setTasks(data))
+        .catch(() => {});
+    };
+    fetchTasks();
+    const interval = setInterval(fetchTasks, 4000);
+    return () => clearInterval(interval);
+  }, []);
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
@@ -101,57 +159,54 @@ function Dashboard() {
                   <p className="mt-1 text-sm text-muted-foreground">Kéo thả tài liệu vào để dịch, hoặc tiếp tục công việc dở dang.</p>
                 </div>
                 <div className="flex shrink-0 gap-2 text-xs">
-                  <Stat label="Đã dịch" value="38" delta="+12" />
-                  <Stat label="Số trang" value="1.240" delta="+182" />
+                  <Stat label="Đã dịch" value={String(tasks.filter((t) => t.status === "done").length)} />
+                  <Stat label="Đang xử lý" value={String(tasks.filter((t) => t.status === "processing").length)} />
                 </div>
               </div>
 
               {/* Upload */}
-              <UploadCard />
+              <UploadCard onTaskDone={() => fetch("/api/tasks").then((r) => r.json()).then(setTasks).catch(() => {})} />
 
               {/* Recent + Preview */}
               <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-                <RecentDocs />
+                <RecentDocs tasks={tasks} />
                 <PreviewPanel />
               </div>
             </>
           )}
 
-          {activeTab === "Settings" && <SettingsTab />}
+          {activeTab === "Settings" && (
+            <SettingsTab settings={settings} setSettings={setSettings} loading={settingsLoading} />
+          )}
         </div>
       </main>
     </div>
   );
 }
 
-function SettingsTab() {
-  const [settings, setSettings] = useState({
-    ollama_model: "qwen2.5:8b",
-    ollama_url: "http://localhost:11434/v1",
-    api_key: "ollama",
-    mineru_api: "",
-    no_think: false,
-    modal_vllm_url: "",
-    modal_mineru_url: "",
-    modal_gpu_token: "",
-    use_cloud: false,
-    cloud_model: "Qwen/Qwen3.6-35B-A3B",
-  });
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+type SettingsShape = {
+  ollama_model: string;
+  ollama_url: string;
+  api_key: string;
+  mineru_api: string;
+  no_think: boolean;
+  modal_vllm_url: string;
+  modal_mineru_url: string;
+  modal_gpu_token: string;
+  use_cloud: boolean;
+  cloud_model: string;
+};
 
-  useEffect(() => {
-    fetch("/api/settings")
-      .then((res) => res.json())
-      .then((data) => {
-        setSettings(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        toast.error("Không tải được cài đặt");
-        setLoading(false);
-      });
-  }, []);
+function SettingsTab({
+  settings,
+  setSettings,
+  loading,
+}: {
+  settings: SettingsShape;
+  setSettings: (s: SettingsShape) => void;
+  loading: boolean;
+}) {
+  const [saving, setSaving] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -332,14 +387,11 @@ function SettingsTab() {
   );
 }
 
-function Stat({ label, value, delta }: { label: string; value: string; delta: string }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="hidden rounded-xl border border-border bg-[#0c0c0e] px-4 py-2 sm:block">
       <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className="flex items-baseline gap-1.5">
-        <span className="text-lg font-semibold">{value}</span>
-        <span className="text-[10px] text-emerald-400">{delta}</span>
-      </div>
+      <span className="text-lg font-semibold">{value}</span>
     </div>
   );
 }
@@ -347,7 +399,7 @@ function Stat({ label, value, delta }: { label: string; value: string; delta: st
 import { useRef } from "react";
 import { toast } from "sonner";
 
-function UploadCard() {
+function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [langIn, setLangIn] = useState("en");
   const [langOut, setLangOut] = useState("vi");
@@ -427,11 +479,13 @@ function UploadCard() {
           setOutputFiles(data.output_files || {});
           toast.success("Dịch xong!");
           clearInterval(interval);
+          onTaskDone();
         } else if (data.status === "error") {
           setStage("error");
           setErrorMessage(data.error || "Có lỗi xảy ra khi dịch");
           toast.error(data.error || "Dịch thất bại");
           clearInterval(interval);
+          onTaskDone();
         }
       } catch (err: any) {
         console.error("Polling error", err);
@@ -450,14 +504,6 @@ function UploadCard() {
     setOutputFiles({});
     setErrorMessage("");
     if (fileInputRef.current) fileInputRef.current.value = "";
-  };
-
-  const formatSize = (bytes: number) => {
-    if (bytes === 0) return "0 Bytes";
-    const k = 1024;
-    const sizes = ["Bytes", "KB", "MB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
   };
 
   return (
@@ -677,7 +723,7 @@ function PipelineRow({ label, active, done }: { label: string; active?: boolean;
   );
 }
 
-function RecentDocs() {
+function RecentDocs({ tasks }: { tasks: Task[] }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -687,34 +733,46 @@ function RecentDocs() {
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-4">
         <div className="text-sm font-semibold">Tài liệu gần đây</div>
-        <button className="text-xs text-muted-foreground transition hover:text-foreground">Xem tất cả</button>
       </div>
-      <ul className="divide-y divide-border">
-        {recents.map((d) => (
-          <li key={d.name} className="group flex items-center gap-3 px-5 py-3.5 transition hover:bg-white/[0.02]">
-            <div className="grid h-9 w-9 place-items-center rounded-lg bg-white/[0.04]">
-              <FileText className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{d.name}</div>
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span>{d.lang}</span>
-                <span className="text-muted-foreground/40">·</span>
-                <span>{d.size}</span>
-                <span className="text-muted-foreground/40">·</span>
-                <span>{d.time}</span>
+      {tasks.length === 0 ? (
+        <div className="px-5 py-10 text-center text-xs text-muted-foreground">Chưa có tài liệu nào được dịch.</div>
+      ) : (
+        <ul className="divide-y divide-border">
+          {tasks.map((d) => (
+            <li key={d.id} className="group flex items-center gap-3 px-5 py-3.5 transition hover:bg-white/[0.02]">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-white/[0.04]">
+                <FileText className="h-4 w-4 text-muted-foreground" />
               </div>
-            </div>
-            <div className="hidden items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400 sm:flex">
-              <Check className="h-3 w-3" strokeWidth={3} />
-              Xong
-            </div>
-            <button className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:bg-white/5">
-              <MoreHorizontal className="h-4 w-4" />
-            </button>
-          </li>
-        ))}
-      </ul>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{d.file_name}</div>
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <span>{d.lang_in.toUpperCase()} → {d.lang_out.toUpperCase()}</span>
+                  <span className="text-muted-foreground/40">·</span>
+                  <span>{formatSize(d.size_bytes || 0)}</span>
+                  <span className="text-muted-foreground/40">·</span>
+                  <span>{timeAgo(d.created_at)}</span>
+                </div>
+              </div>
+              {d.status === "done" && (
+                <div className="hidden items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400 sm:flex">
+                  <Check className="h-3 w-3" strokeWidth={3} />
+                  Xong
+                </div>
+              )}
+              {d.status === "processing" && (
+                <div className="hidden items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:flex">
+                  Đang xử lý
+                </div>
+              )}
+              {d.status === "error" && (
+                <div className="hidden items-center gap-1.5 rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-400 sm:flex">
+                  Lỗi
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </motion.div>
   );
 }

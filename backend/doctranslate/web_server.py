@@ -1,4 +1,5 @@
 import os
+import time
 import uuid
 import shutil
 import logging
@@ -70,7 +71,7 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 OUTPUT_DIR.mkdir(exist_ok=True)
 
 # In-memory database of tasks
-# Structure: { task_id: { "status": "processing" | "done" | "error", "progress": 0-100, "stage": "parsing" | "translating" | "done", "error": str, "file_name": str, "ext": str, "lang_in": str, "lang_out": str, "mode": str, "output_files": { "mono": str, "dual": str } } }
+# Structure: { task_id: { "status": "processing" | "done" | "error", "progress": 0-100, "stage": "parsing" | "translating" | "done", "error": str, "file_name": str, "ext": str, "lang_in": str, "lang_out": str, "mode": str, "output_files": { "mono": str, "dual": str }, "created_at": float, "size_bytes": int } }
 tasks_db: Dict[str, Dict[str, Any]] = {}
 
 class SettingsModel(BaseModel):
@@ -132,8 +133,9 @@ def get_task_status(task_id: str):
 
 @app.get("/api/tasks")
 def list_tasks():
-    # Return tasks sorted by timestamp or ID
-    return [{"id": k, **v} for k, v in tasks_db.items()]
+    tasks = [{"id": k, **v} for k, v in tasks_db.items()]
+    tasks.sort(key=lambda t: t.get("created_at", 0), reverse=True)
+    return tasks
 
 async def run_pdf_translation(task_id: str, input_path: str, lang_in: str, lang_out: str, mode: str, ollama_model: str, ollama_url: str, api_key: str, mineru_api: str):
     """Asynchronously execute PDF translation.
@@ -420,7 +422,9 @@ def translate_file_endpoint(
         "lang_in": lang_in,
         "lang_out": lang_out,
         "mode": mode,
-        "output_files": {}
+        "output_files": {},
+        "created_at": time.time(),
+        "size_bytes": input_path.stat().st_size,
     }
 
     # Queue background task
