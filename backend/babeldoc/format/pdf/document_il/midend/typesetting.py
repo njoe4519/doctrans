@@ -977,25 +977,36 @@ class Typesetting:
             box = Box(x=box.x, y=box.y2 - min_height, x2=box.x2, y2=box.y2)
             paragraph.box = box
 
-        # Pre-check: short text (e.g. a footnote marker) that only just
-        # overflows the original box width otherwise gets wrapped onto an
-        # extra line even when there's free space to its right. If widening
-        # up to get_max_right_space (which already checks for collisions
-        # with other paragraphs/chars/figures on the page) would fit
-        # everything on one line, do that instead of wrapping. This MUST run
-        # before the vertical pre-check below: if it ran after, the vertical
-        # check would already have expanded box height to fit the (soon to
-        # be eliminated) wrapped layout, leaving a too-tall box with dead
-        # space below the now-single-line text once widened.
-        try:
-            single_line_width = sum(u.width for u in typesetting_units) * scale
-            if single_line_width > (box.x2 - box.x):
-                max_x = self.get_max_right_space(box, page, paragraph) - 5
-                if max_x > box.x2 and (max_x - box.x) >= single_line_width:
-                    box = Box(x=box.x, y=box.y, x2=max_x, y2=box.y2)
-                    paragraph.box = box
-        except Exception:
-            pass
+        # NOTE: two prior attempts at widening rightward via
+        # get_max_right_space applied to ANY paragraph whose text didn't fit
+        # on one line -- both caused visible damage (dead gaps, then text
+        # overlap) to unrelated ordinary body paragraphs that happened to
+        # also hit this code path, not to the footnote/caption text it was
+        # meant for. Scoping the attempt to ONLY caption/footnote paragraphs
+        # (below) keeps the blast radius to the handful of short, isolated
+        # lines this was actually meant to help -- they're rarely fighting
+        # another paragraph for the same horizontal space the way body text
+        # is, so get_max_right_space's collision check is far less likely to
+        # go stale between the preprocess and render passes for them.
+        # "abandon" is the layout model's label for marginal content excluded
+        # from the normal reading flow -- footnotes, page numbers, running
+        # headers (confirmed via debug logging: the actual footnote-marker
+        # paragraph here is labeled 'abandon', not 'footnote').
+        is_caption_or_footnote_for_widen = paragraph.layout_label and (
+            "caption" in paragraph.layout_label
+            or "footnote" in paragraph.layout_label
+            or "abandon" in paragraph.layout_label
+        )
+        if is_caption_or_footnote_for_widen:
+            try:
+                single_line_width = sum(u.width for u in typesetting_units) * scale
+                if single_line_width > (box.x2 - box.x):
+                    max_x = self.get_max_right_space(box, page, paragraph) - 5
+                    if max_x > box.x2 and (max_x - box.x) >= single_line_width:
+                        box = Box(x=box.x, y=box.y, x2=max_x, y2=box.y2)
+                        paragraph.box = box
+            except Exception:
+                pass
 
         # Pre-check layout at initial scale and expand box vertically if needed to prevent text truncation
         try:
@@ -1023,16 +1034,6 @@ class Typesetting:
 
         if apply_layout:
             try:
-                # Direct layout at the precomputed scale (initial_scale) to guarantee uniform size
-                typeset_units, all_units_fit = self._layout_typesetting_units(
-                    typesetting_units,
-                    box,
-                    scale,
-                    line_skip,
-                    paragraph,
-                    page,
-                    use_english_line_break,
-                )
                 # Check if it is a title or table cell
                 is_inside_table = False
                 if paragraph.box and hasattr(page, "page_layout"):
@@ -1064,6 +1065,24 @@ class Typesetting:
                         or (paragraph.layout_label and ("table" in paragraph.layout_label or "header" in paragraph.layout_label))
                         or is_inside_table
                     )
+                )
+                if is_caption_or_footnote:
+                    # Captions/footnotes can overflow their box (handled
+                    # below via all_units_fit being ignored for them), so
+                    # it's safe to bump them a bit above the document's
+                    # shared uniform_scale for legibility instead of
+                    # rendering at the same size bodies got scaled to.
+                    scale = min(1.0, scale * 1.15)
+
+                # Direct layout at the precomputed scale (initial_scale) to guarantee uniform size
+                typeset_units, all_units_fit = self._layout_typesetting_units(
+                    typesetting_units,
+                    box,
+                    scale,
+                    line_skip,
+                    paragraph,
+                    page,
+                    use_english_line_break,
                 )
                 if not is_title_or_table or all_units_fit:
                     paragraph.scale = scale

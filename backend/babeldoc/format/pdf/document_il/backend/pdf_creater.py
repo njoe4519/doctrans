@@ -82,10 +82,18 @@ class CharacterRenderUnit(RenderUnit):
         if char.char_unicode == "\n":
             return
         if char.pdf_character_id is None:
-            if char.char_unicode == " ":
-                char.pdf_character_id = 32
-            else:
-                return
+            # Most commonly a dummy space char (see add_space_dummy_chars):
+            # it carries no real glyph id, only exists for advance/
+            # positioning, which each character already applies via its own
+            # absolute Tm -- so there's nothing that needs a Tj draw here.
+            # Previously this hardcoded glyph id 32 (ASCII space) for
+            # char_unicode == " ", which only happens to land on an actual
+            # blank glyph for simple WinAnsi-encoded fonts; for a font
+            # subsetted with its own compact code table (e.g. a custom
+            # TrueType display font), code 32 can be whatever glyph the
+            # subsetter put there -- rendering as a visible tofu box instead
+            # of blank space.
+            return
 
         char_size = char.pdf_style.font_size
         font_id = char.pdf_style.font_id
