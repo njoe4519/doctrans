@@ -41,7 +41,7 @@ from babeldoc.format.pdf.document_il.utils.paragraph_helper import (
 from babeldoc.format.pdf.document_il.utils.style_helper import GRAY80
 from babeldoc.format.pdf.translation_config import TitleContextSnapshot
 from babeldoc.format.pdf.translation_config import TranslationConfig
-from babeldoc.translator.translator import BaseTranslator
+from babeldoc.translator.translator import BaseTranslator, LANGUAGE_CODE_TO_NAME
 from babeldoc.utils.priority_thread_pool_executor import PriorityThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -913,11 +913,8 @@ class ILTranslator:
                 if isinstance(
                     placeholder.composition,
                     PdfSameStyleCharacters,
-                ) and text.replace(" ", "") == "".join(
+                ) and text == "".join(
                     x.char_unicode for x in placeholder.composition.pdf_character
-                ).replace(
-                    " ",
-                    "",
                 ):
                     comp = PdfParagraphComposition(
                         pdf_same_style_characters=placeholder.composition,
@@ -961,6 +958,7 @@ class ILTranslator:
         """Pre-translation processing: prepare text for translation."""
         if paragraph.vertical:
             return None, None
+        paragraph.unicode = get_paragraph_unicode(paragraph)
         tracker.set_pdf_unicode(paragraph.unicode)
         if paragraph.xobj_id in xobj_font_map:
             page_font_map = xobj_font_map[paragraph.xobj_id]
@@ -995,9 +993,16 @@ class ILTranslator:
         translate_input,
         translated_text: str,
     ):
-        """Post-translation processing: update paragraph with translated text."""
+        # Normalize newlines by replacing them with spaces to avoid word merging
+        # except for titles, authors, headings, captions, tables, and references where vertical structure is critical.
+        if paragraph.layout_label in ("text", None):
+            translated_text = translated_text.replace("\n", " ")
         tracker.set_output(translated_text)
-        if translated_text == translate_input:
+        is_same_text = (
+            translated_text == translate_input.unicode or
+            "".join(translated_text.split()) == "".join(translate_input.unicode.split())
+        )
+        if is_same_text:
             if llm_translate_tracker := tracker.last_llm_translate_tracker():
                 llm_translate_tracker.set_placeholder_full_match()
             return False
@@ -1025,6 +1030,10 @@ class ILTranslator:
             Role block string with custom_system_prompt or default role description.
         """
         custom_prompt = getattr(self.translation_config, "custom_system_prompt", None)
+        lang_out_name = LANGUAGE_CODE_TO_NAME.get(
+            self.translation_config.lang_out.lower(),
+            self.translation_config.lang_out,
+        )
         if custom_prompt:
             role_block = custom_prompt.strip()
             if "Follow all rules strictly." not in role_block:
@@ -1033,8 +1042,8 @@ class ILTranslator:
                 role_block += "Follow all rules strictly."
         else:
             role_block = (
-                f"You are a professional {self.translation_config.lang_out} native translator who needs to fluently translate text "
-                f"into {self.translation_config.lang_out}.\n\n"
+                f"You are a professional {lang_out_name} native translator who needs to fluently translate text "
+                f"into {lang_out_name}.\n\n"
                 "Follow all rules strictly."
             )
         return role_block
@@ -1155,11 +1164,15 @@ class ILTranslator:
         )
         glossary_block = self._build_glossary_block(text)
 
+        lang_out_name = LANGUAGE_CODE_TO_NAME.get(
+            self.translation_config.lang_out.lower(),
+            self.translation_config.lang_out,
+        )
         return PROMPT_TEMPLATE.substitute(
             role_block=role_block,
             glossary_block=glossary_block,
             context_block=context_block,
-            lang_out=self.translation_config.lang_out,
+            lang_out=lang_out_name,
             text_to_translate=text,
         )
 
@@ -1261,6 +1274,18 @@ class ILTranslator:
                         },
                     )
                 translated_text = re.sub(r"[. 。…，]{20,}", ".", translated_text)
+
+                if not translated_text or not translated_text.strip():
+                    # A blank/empty API response (network glitch, provider
+                    # hiccup) must never blank out the paragraph -- this is
+                    # the last fallback, so on failure just leave the
+                    # original (untranslated) composition in place instead
+                    # of overwriting it with nothing.
+                    logger.warning(
+                        f"Empty translation result for paragraph {paragraph.debug_id}, "
+                        "keeping original text instead of blanking it."
+                    )
+                    return
 
                 # Post-translation processing
                 self.post_translate_paragraph(

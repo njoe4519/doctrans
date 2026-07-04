@@ -8,7 +8,13 @@ from pathlib import Path
 
 __version__ = "0.6.2"
 
-CACHE_FOLDER = Path.home() / ".cache" / "babeldoc"
+# Use the persistent Modal volume path if it exists
+if os.path.exists("/root/hf_cache") or "MODAL_RUN_ID" in os.environ:
+    CACHE_FOLDER = Path("/root/hf_cache/babeldoc")
+else:
+    CACHE_FOLDER = Path.home() / ".cache" / "babeldoc"
+
+CACHE_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
 def get_cache_file_path(filename: str, sub_folder: str | None = None) -> Path:

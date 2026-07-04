@@ -4,6 +4,23 @@ import shutil
 import logging
 import asyncio
 from pathlib import Path
+
+def load_dotenv():
+    """Load env variables from .env in the project root folder if present."""
+    root_dir = Path(__file__).resolve().parent.parent.parent
+    env_path = root_dir / ".env"
+    if env_path.exists():
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, val = line.split("=", 1)
+                    key = key.strip()
+                    val = val.strip().strip('"').strip("'")
+                    if key and val:
+                        os.environ[key] = val
+
+load_dotenv()
 from typing import Dict, Any, Optional
 from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, HTTPException
 from fastapi.responses import FileResponse
@@ -25,7 +42,8 @@ from doctranslate.exporters.html_exporter import export_html_file
 
 # Imports from BabelDOC
 from babeldoc.format.pdf.translation_config import TranslationConfig, WatermarkOutputMode
-from babeldoc.translator.translator import OpenAITranslator
+from babeldoc.translator.translator import OpenAITranslator, set_translate_rate_limiter
+from doctranslate.translator_factory import build_translator
 from babeldoc.docvision.doclayout import OnnxModel
 import babeldoc.format.pdf.high_level
 from doctranslate.mineru_integration import MinerULayoutModel
@@ -56,17 +74,35 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 tasks_db: Dict[str, Dict[str, Any]] = {}
 
 class SettingsModel(BaseModel):
-    ollama_model: str = "qwen2.5:8b"
-    ollama_url: str = "http://localhost:11434/v1"
-    api_key: Optional[str] = "ollama"
+    ollama_model: str = os.environ.get("OLLAMA_MODEL", "qwen2.5:8b")
+    ollama_url: str = os.environ.get("OLLAMA_URL", "http://localhost:11434/v1")
+    api_key: Optional[str] = os.environ.get("API_KEY", "ollama")
     mineru_api: Optional[str] = None
+    # Disables the <think> block on reasoning-capable local models (e.g.
+    # Gemma 4) via Ollama's `think` toggle. No effect on non-reasoning models.
+    no_think: bool = False
+    # URLs of the two GPU-only endpoints exposed by `modal deploy
+    # backend/doctranslate/modal_runner.py` (vLLM chat + MinerU parse). The babeldoc
+    # pipeline itself still runs on this machine -- only these two calls go to Modal,
+    # so Modal only bills for actual GPU time.
+    modal_vllm_url: Optional[str] = None
+    modal_mineru_url: Optional[str] = None
+    modal_gpu_token: Optional[str] = None
+    use_cloud: bool = False
+    cloud_model: str = "Qwen/Qwen3.6-35B-A3B"
 
 # Default settings
 global_settings = {
-    "ollama_model": "qwen2.5:8b",
-    "ollama_url": "http://localhost:11434/v1",
-    "api_key": "ollama",
-    "mineru_api": ""
+    "ollama_model": os.environ.get("OLLAMA_MODEL", "qwen2.5:8b"),
+    "ollama_url": os.environ.get("OLLAMA_URL", "http://localhost:11434/v1"),
+    "api_key": os.environ.get("API_KEY", "ollama"),
+    "mineru_api": "",
+    "no_think": False,
+    "modal_vllm_url": os.environ.get("MODAL_VLLM_URL", ""),
+    "modal_mineru_url": os.environ.get("MODAL_MINERU_URL", ""),
+    "modal_gpu_token": os.environ.get("MODAL_GPU_TOKEN", ""),
+    "use_cloud": bool(os.environ.get("MODAL_VLLM_URL")),
+    "cloud_model": "Qwen/Qwen3.6-35B-A3B",
 }
 
 @app.get("/api/settings")
@@ -79,6 +115,13 @@ def save_settings(settings: SettingsModel):
     global_settings["ollama_url"] = settings.ollama_url
     global_settings["api_key"] = settings.api_key or "ollama"
     global_settings["mineru_api"] = settings.mineru_api or ""
+    global_settings["no_think"] = settings.no_think
+    global_settings["modal_vllm_url"] = settings.modal_vllm_url or ""
+    global_settings["modal_mineru_url"] = settings.modal_mineru_url or ""
+    global_settings["modal_gpu_token"] = settings.modal_gpu_token or ""
+    global_settings["use_cloud"] = settings.use_cloud
+    global_settings["cloud_model"] = settings.cloud_model
+
     return {"status": "success", "settings": global_settings}
 
 @app.get("/api/tasks/{task_id}")
@@ -93,34 +136,76 @@ def list_tasks():
     return [{"id": k, **v} for k, v in tasks_db.items()]
 
 async def run_pdf_translation(task_id: str, input_path: str, lang_in: str, lang_out: str, mode: str, ollama_model: str, ollama_url: str, api_key: str, mineru_api: str):
-    """Asynchronously execute PDF translation via BabelDOC."""
+    """Asynchronously execute PDF translation.
+
+    The babeldoc pipeline (parsing, paragraph building, typesetting, rendering)
+    always runs locally on this machine -- it's CPU-bound and doesn't need a GPU.
+    When `use_cloud` is on, only the translation and layout-detection calls are
+    routed to the GPU-only endpoints deployed via
+    backend/doctranslate/modal_runner.py, so Modal only bills for actual GPU
+    inference time instead of local CPU work too.
+    """
     try:
         tasks_db[task_id]["stage"] = "parsing"
         tasks_db[task_id]["progress"] = 5
-        
-        # 1. Initialize Ollama OpenAI Translator
-        translator = OpenAITranslator(
-            lang_in=lang_in,
-            lang_out=lang_out,
-            model=ollama_model,
-            base_url=ollama_url,
-            api_key=api_key,
-            ignore_cache=True,
-        )
 
-        # 2. Setup layout model
-        if mineru_api:
-            logger.info(f"Using MinerU 2.5 Pro adapter with API: {mineru_api}")
-            doc_layout_model = MinerULayoutModel(mineru_api_url=mineru_api)
+        if global_settings.get("use_cloud"):
+            vllm_url = global_settings.get("modal_vllm_url")
+            mineru_url = global_settings.get("modal_mineru_url")
+            gpu_token = global_settings.get("modal_gpu_token")
+            if not vllm_url or not gpu_token:
+                raise RuntimeError(
+                    "Cloud GPU is enabled but modal_vllm_url/modal_gpu_token are not "
+                    "set. Run `modal deploy backend/doctranslate/modal_runner.py` and "
+                    "put the printed URLs + your GPU_AUTH_TOKEN into Settings."
+                )
+            logger.info(f"Task {task_id}: using Modal GPU endpoint {vllm_url}")
+            translator = OpenAITranslator(
+                lang_in=lang_in,
+                lang_out=lang_out,
+                model=global_settings.get("cloud_model", "Qwen/Qwen3.6-35B-A3B"),
+                base_url=vllm_url,
+                api_key=gpu_token,
+                ignore_cache=True,
+            )
+            if mineru_url:
+                doc_layout_model = MinerULayoutModel(
+                    mineru_api_url=mineru_url, mineru_api_token=gpu_token
+                )
+            else:
+                doc_layout_model = OnnxModel.from_pretrained()
         else:
-            try:
-                import magic_pdf
-                doc_layout_model = MinerULayoutModel()
-            except ImportError:
+            # 1. Initialize Ollama OpenAI Translator. If OPENROUTER_API_KEY
+            # is set, this is wrapped in a fallback chain that tries a
+            # couple of free OpenRouter models first -- see
+            # translator_factory.build_translator.
+            translator = build_translator(
+                lang_in=lang_in,
+                lang_out=lang_out,
+                model=ollama_model,
+                base_url=ollama_url,
+                api_key=api_key,
+                ignore_cache=True,
+                think=False if global_settings.get("no_think") else None,
+            )
+
+            # 2. Setup layout model. ONNX is the default -- MinerU's raw table
+            # bbox currently suppresses BabelDOC's own (more granular) text
+            # detection inside table regions and produces worse results (see
+            # project notes). Only opt into MinerU by explicitly setting a
+            # MinerU API URL in Settings.
+            if mineru_api:
+                logger.info(f"Using MinerU 2.5 Pro adapter with API: {mineru_api}")
+                doc_layout_model = MinerULayoutModel(mineru_api_url=mineru_api)
+            else:
                 doc_layout_model = OnnxModel.from_pretrained()
 
         no_dual = mode == "mono"
         no_mono = mode == "dual"
+
+        # A separate global rate limiter (hardcoded to 5 req/s) also gates every
+        # translation call regardless of pool_max_workers below.
+        set_translate_rate_limiter(8)
 
         # 3. Create Translation Config
         config = TranslationConfig(
@@ -135,6 +220,18 @@ async def run_pdf_translation(task_id: str, input_path: str, lang_in: str, lang_
             no_dual=no_dual,
             no_mono=no_mono,
             doc_layout_model=doc_layout_model,
+            # babeldoc defaults to qps=1 (fully sequential) -- fine for a single
+            # local GPU, needlessly slow for a cloud API. 8 is a safe default;
+            # local Ollama on a small GPU is compute-bound so this doesn't hurt.
+            # (The global rate limiter is also raised below -- it gates every
+            # call independently of pool_max_workers.)
+            qps=8,
+            pool_max_workers=8,
+            # See project notes: same-as-input output is normally treated as a
+            # failed translation and retried via a fallback prompt that doesn't
+            # know about Structure Rule 5 (keep bibliography entries
+            # unchanged) -- disable that safety net so the rule holds.
+            disable_same_text_fallback=True,
             watermark_output_mode=WatermarkOutputMode.NoWatermark,
             auto_extract_glossary=False,
         )
@@ -236,6 +333,7 @@ def run_reflowable_translation(task_id: str, input_path: str, lang_in: str, lang
             api_key=api_key,
             lang_in=lang_in,
             lang_out=lang_out,
+            think=False if global_settings.get("no_think") else None,
         )
 
         # 4. Translate blocks page-by-page/element-by-element with progress tracking

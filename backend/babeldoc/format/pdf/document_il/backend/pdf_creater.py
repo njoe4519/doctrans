@@ -82,7 +82,10 @@ class CharacterRenderUnit(RenderUnit):
         if char.char_unicode == "\n":
             return
         if char.pdf_character_id is None:
-            return
+            if char.char_unicode == " ":
+                char.pdf_character_id = 32
+            else:
+                return
 
         char_size = char.pdf_style.font_size
         font_id = char.pdf_style.font_id
@@ -104,7 +107,17 @@ class CharacterRenderUnit(RenderUnit):
         draw_op.append(b"q ")
         context.pdf_creator.render_graphic_state(draw_op, char.pdf_style.graphic_state)
 
-        if char.vertical:
+        if char.pdf_matrix is not None:
+            # Rotated passthrough char (arbitrary angle) -- redraw with its
+            # original text matrix verbatim instead of the box-derived
+            # horizontal/vertical placement below. See il_creater.on_lt_char.
+            m = char.pdf_matrix
+            text_draw_op = (
+                f"BT /{font_id} {char_size:f} Tf "
+                f"{m.a:.6f} {m.b:.6f} {m.c:.6f} {m.d:.6f} {m.e:.6f} {m.f:.6f} Tm "
+            )
+            draw_op.append(text_draw_op.encode())
+        elif char.vertical:
             draw_op.append(
                 f"BT /{font_id} {char_size:f} Tf 0 1 -1 0 {char.box.x2:f} {char.box.y:f} Tm ".encode(),
             )

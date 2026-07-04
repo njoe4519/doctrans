@@ -31,7 +31,7 @@ from babeldoc.format.pdf.document_il.utils.paragraph_helper import (
 )
 from babeldoc.format.pdf.translation_config import TitleContextSnapshot
 from babeldoc.format.pdf.translation_config import TranslationConfig
-from babeldoc.translator.translator import BaseTranslator
+from babeldoc.translator.translator import BaseTranslator, LANGUAGE_CODE_TO_NAME, clean_llm_translation_meta
 from babeldoc.utils.priority_thread_pool_executor import PriorityThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,10 @@ PROMPT_TEMPLATE = Template(
    - Do NOT change the meaning.
    - Do NOT move placeholders, tags, or code outside their paragraph.
 4. Translate ALL human-readable content into $lang_out.
+5. Bibliography/reference-list entries (author names, year, then a work title,
+   then a venue/journal/arXiv id) are a special case: do NOT translate the
+   title of the cited work, and do NOT translate author names or venue names.
+   Keep that entire entry in its original language so it stays searchable.
 
 ## Do NOT Modify
 - Tags (e.g., <style>, <b>, <code>): keep them exactly the same.  
@@ -75,15 +79,25 @@ Input:
     "id": 0,
     "input": "{v1}<style id='2'>hello</style>, world!",
     "layout_label": "text"
+    },
+    {
+    "id": 1,
+    "input": "Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2018. Bert: Pre-training of deep bidirectional transformers for language understanding. arXiv preprint arXiv:1810.04805.",
+    "layout_label": "text"
     }
 ]
 Output:
 [
     {
     "id": 0,
-    "output": "{v1}<style id='2'>你好</style>，世界！"
+    "output": "$example_output"
+    },
+    {
+    "id": 1,
+    "output": "Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2018. Bert: Pre-training of deep bidirectional transformers for language understanding. arXiv preprint arXiv:1810.04805."
     }
 ]
+Note how item 1 (a bibliography entry) is returned byte-for-byte unchanged per Structure Rule 5 -- this is correct even though the instruction says "translate ALL human-readable content" in general.
 
 $contextual_hints_block
 
@@ -525,6 +539,72 @@ class ILTranslatorLLMOnly:
             translated_ids.add(id(p1))
             translated_ids.add(id(p2))
 
+    @staticmethod
+    def _has_rotated_passthrough_char(paragraph) -> bool:
+        """True if the paragraph contains a char preserved verbatim at its
+        original (non-0deg/90deg) rotation -- see il_creater.on_lt_char and
+        PdfCharacter.pdf_matrix. These must never be sent to translation:
+        there's no typeset path for arbitrary-angle text, only redraw."""
+        for comp in paragraph.pdf_paragraph_composition or []:
+            if comp.pdf_line:
+                for ch in comp.pdf_line.pdf_character or []:
+                    if getattr(ch, "pdf_matrix", None) is not None:
+                        return True
+            elif (
+                comp.pdf_character is not None
+                and getattr(comp.pdf_character, "pdf_matrix", None) is not None
+            ):
+                return True
+        return False
+
+    def _detect_grid_table_paragraphs(self, page: Page) -> set[int]:
+        """Fallback table detection for when the layout model misses a table
+        region entirely (observed on tables with complex/multi-line headers).
+
+        Table cells tend to be narrow and line up with several other narrow
+        paragraphs at the same row height -- a real grid, unlike normal prose
+        or a handful of coincidentally-aligned captions. Flags a paragraph as
+        table-like only if it has multiple such row-neighbors, to keep false
+        positives on ordinary short lines (titles, captions) rare.
+
+        Returns the set of paragraph id()s to treat as table-like.
+        """
+        candidates = [p for p in page.pdf_paragraph if p.box and p.unicode]
+        if len(candidates) < 6:
+            return set()
+
+        page_width = None
+        if page.mediabox and page.mediabox.box:
+            page_width = page.mediabox.box.x2 - page.mediabox.box.x
+        if not page_width or page_width <= 0:
+            return set()
+
+        max_cell_width = page_width * 0.3
+        row_tolerance = 3.0
+
+        grid_ids: set[int] = set()
+        for p in candidates:
+            width = p.box.x2 - p.box.x
+            if width <= 0 or width > max_cell_width:
+                continue
+            y_center = (p.box.y + p.box.y2) / 2.0
+            row_neighbors = 0
+            for other in candidates:
+                if other is p:
+                    continue
+                other_width = other.box.x2 - other.box.x
+                if other_width <= 0 or other_width > max_cell_width:
+                    continue
+                other_y_center = (other.box.y + other.box.y2) / 2.0
+                if abs(other_y_center - y_center) < row_tolerance:
+                    row_neighbors += 1
+            # Require row-mates on both sides of a plausible table (at least
+            # 2 other cells at this exact row height) so a stray 2-column
+            # caption pair doesn't get swept in.
+            if row_neighbors >= 2:
+                grid_ids.add(id(p))
+        return grid_ids
+
     def process_page(
         self,
         page: Page,
@@ -543,6 +623,8 @@ class ILTranslatorLLMOnly:
             page_xobj_font_map[xobj.xobj_id] = page_font_map.copy()
             for font in xobj.pdf_font:
                 page_xobj_font_map[xobj.xobj_id][font.font_id] = font
+
+        grid_table_paragraph_ids = self._detect_grid_table_paragraphs(page)
 
         paragraphs = []
 
@@ -574,6 +656,43 @@ class ILTranslatorLLMOnly:
                 continue
 
             if is_placeholder_only_paragraph(paragraph):
+                if pbar:
+                    pbar.advance(1)
+                continue
+
+            # Table cells keep their original (source-language) text.
+            # BabelDOC has no active table-structure reconstruction (RapidOCR
+            # table detection was retired), so a translated table paragraph is
+            # force-fit into the original narrow per-cell box, overflowing into
+            # neighboring rows. Skipping translation avoids that overlap.
+            is_inside_table = False
+            if paragraph.box and hasattr(page, "page_layout"):
+                px = (paragraph.box.x + paragraph.box.x2) / 2.0
+                py = (paragraph.box.y + paragraph.box.y2) / 2.0
+                for layout in page.page_layout:
+                    if layout.class_name == "table" and layout.box:
+                        l_y1 = -layout.box.y2
+                        l_y2 = -layout.box.y
+                        if (
+                            layout.box.x - 2.0 <= px <= layout.box.x2 + 2.0
+                            and l_y1 - 2.0 <= py <= l_y2 + 2.0
+                        ):
+                            is_inside_table = True
+                            break
+            is_table_paragraph = (
+                paragraph.layout_label == "table"
+                # NOTE: intentionally NOT a broad "table" in layout_label
+                # substring check -- that also matched "table_caption" and
+                # "table_footnote", which are normal translatable prose about
+                # the table, not table-cell content (confirmed via debug log:
+                # Table 1/2's captions were labeled table_footnote/
+                # table_caption and got wrongly skipped, while Table 3's
+                # figure_caption-labeled caption translated fine).
+                or is_inside_table
+                or id(paragraph) in grid_table_paragraph_ids
+                or self._has_rotated_passthrough_char(paragraph)
+            )
+            if is_table_paragraph:
                 if pbar:
                     pbar.advance(1)
                 continue
@@ -751,7 +870,8 @@ class ILTranslatorLLMOnly:
                         continue
 
                     # Clean up any excessive punctuation in the translated text
-                    translated_text = re.sub(r"[. 。…，]{20,}", ".", output)
+                    cleaned_output = clean_llm_translation_meta(output)
+                    translated_text = re.sub(r"[. 。…，]{20,}", ".", cleaned_output)
 
                     # Get the original input for this translation
                     translate_input = inputs[id_][1]
@@ -891,8 +1011,11 @@ class ILTranslatorLLMOnly:
         batch_text_for_glossary_matching: str,
     ) -> str:
         """Build LLM prompt using a single template for easier maintenance."""
-        # Build role block, honoring custom_system_prompt if provided.
         custom_prompt = getattr(self.translation_config, "custom_system_prompt", None)
+        lang_out_name = LANGUAGE_CODE_TO_NAME.get(
+            self.translation_config.lang_out.lower(),
+            self.translation_config.lang_out,
+        )
         if custom_prompt:
             role_block = custom_prompt.strip()
             if "Follow all rules strictly." not in role_block:
@@ -901,8 +1024,8 @@ class ILTranslatorLLMOnly:
                 role_block += "Follow all rules strictly."
         else:
             role_block = (
-                f"You are a professional {self.translation_config.lang_out} native translator who needs to fluently translate text "
-                f"into {self.translation_config.lang_out}.\n\n"
+                f"You are a professional {lang_out_name} native translator who needs to fluently translate text "
+                f"into {lang_out_name}.\n\n"
                 "Follow all rules strictly."
             )
 
@@ -973,18 +1096,46 @@ class ILTranslatorLLMOnly:
                 glossary_table_lines.append("")
             glossary_tables_block = "\n".join(glossary_table_lines)
 
+        lang_out_lower = self.translation_config.lang_out.lower()
+        if lang_out_lower == "vi":
+            example_output = "{v1}<style id='2'>xin chào</style>, thế giới!"
+        elif lang_out_lower in ["zh", "zh-cn"]:
+            example_output = "{v1}<style id='2'>你好</style>，世界！"
+        elif lang_out_lower == "ja":
+            example_output = "{v1}<style id='2'>こんにちは</style>、世界！"
+        elif lang_out_lower == "ko":
+            example_output = "{v1}<style id='2'>안녕하세요</style>, 세계!"
+        else:
+            example_output = "{v1}<style id='2'>hello</style>, world!"
+
+        lang_out_name = LANGUAGE_CODE_TO_NAME.get(
+            self.translation_config.lang_out.lower(),
+            self.translation_config.lang_out,
+        )
         return PROMPT_TEMPLATE.substitute(
             role_block=role_block,
             glossary_usage_rules_block=glossary_usage_rules_block,
             contextual_hints_block=contextual_hints_block,
             json_input_str=json_input_str,
             glossary_tables_block=glossary_tables_block,
-            lang_out=self.translation_config.lang_out,
+            lang_out=lang_out_name,
+            example_output=example_output,
         )
 
     def _clean_json_output(self, llm_output: str) -> str:
         # Clean up JSON output by removing common wrapper tags
         llm_output = llm_output.strip()
+        # Remove thinking/reasoning blocks first
+        if "<think>" in llm_output:
+            if "</think>" in llm_output:
+                parts = llm_output.split("</think>", 1)
+                if len(parts) > 1:
+                    llm_output = parts[1].strip()
+            else:
+                parts = llm_output.split("<think>", 1)
+                if len(parts) > 1:
+                    llm_output = ""
+        
         if llm_output.startswith("<json>"):
             llm_output = llm_output[6:]
         if llm_output.endswith("</json>"):

@@ -178,6 +178,17 @@ class AutomaticTermExtractor:
 
     def _clean_json_output(self, llm_output: str) -> str:
         llm_output = llm_output.strip()
+        # Remove thinking/reasoning blocks first
+        if "<think>" in llm_output:
+            if "</think>" in llm_output:
+                parts = llm_output.split("</think>", 1)
+                if len(parts) > 1:
+                    llm_output = parts[1].strip()
+            else:
+                parts = llm_output.split("<think>", 1)
+                if len(parts) > 1:
+                    llm_output = ""
+        
         if llm_output.startswith("<json>"):
             llm_output = llm_output[6:]
         if llm_output.endswith("</json>"):

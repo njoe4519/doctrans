@@ -869,10 +869,16 @@ class ILCreater:
     def on_lt_char(self, char: LTChar):
         if char.aw_font_id is None:
             return
+        # Characters at an arbitrary rotation (not 0deg/90deg) can't be
+        # expressed by PdfCharacter.vertical (only horizontal/vertical are
+        # representable there), so they're captured as a "rotated
+        # passthrough" char instead: kept out of translation/typesetting and
+        # redrawn verbatim via pdf_matrix (see below and CharacterRenderUnit).
+        is_rotated_passthrough = False
         try:
             rotation_angle = get_rotation_angle(char.matrix)
             if not (-0.1 <= rotation_angle <= 0.1 or 89.9 <= rotation_angle <= 90.1):
-                return
+                is_rotated_passthrough = True
         except Exception:
             logger.warning(
                 "Failed to get rotation angle for char %s",
@@ -980,6 +986,15 @@ class ILCreater:
             render_order=char.render_order,
             sub_render_order=0,
         )
+        if is_rotated_passthrough:
+            pdf_char.pdf_matrix = il_version_1.PdfMatrix(
+                a=char.matrix[0],
+                b=char.matrix[1],
+                c=char.matrix[2],
+                d=char.matrix[3],
+                e=char.matrix[4],
+                f=char.matrix[5],
+            )
         if self.translation_config.ocr_workaround:
             pdf_char.pdf_style.graphic_state = BLACK
             pdf_char.render_order = None

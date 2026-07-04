@@ -198,26 +198,60 @@ def get_paragraph_length_except(
 
 
 def get_paragraph_unicode(paragraph: PdfParagraph) -> str:
-    chars = []
-    for composition in paragraph.pdf_paragraph_composition:
-        if composition.pdf_line:
-            chars.extend(composition.pdf_line.pdf_character)
-        elif composition.pdf_same_style_characters:
-            chars.extend(composition.pdf_same_style_characters.pdf_character)
-        elif composition.pdf_same_style_unicode_characters:
-            chars.extend(composition.pdf_same_style_unicode_characters.unicode)
-        elif composition.pdf_formula:
-            chars.extend(composition.pdf_formula.pdf_character)
-        elif composition.pdf_character:
-            chars.append(composition.pdf_character)
+    # 1. Collect all compositions and their average Y coordinates
+    items = []
+    for comp in paragraph.pdf_paragraph_composition:
+        chars = []
+        if comp.pdf_line:
+            chars = comp.pdf_line.pdf_character
+        elif comp.pdf_same_style_characters:
+            chars = comp.pdf_same_style_characters.pdf_character
+        elif comp.pdf_formula:
+            chars = comp.pdf_formula.pdf_character
+        elif comp.pdf_character:
+            chars = [comp.pdf_character]
+        elif comp.pdf_same_style_unicode_characters:
+            pass
+        
+        if chars:
+            ys = [c.visual_bbox.box.y for c in chars if c.visual_bbox and c.visual_bbox.box]
+            if ys:
+                avg_y = sum(ys) / len(ys)
+                items.append((comp, avg_y, chars))
+            else:
+                items.append((comp, None, chars))
         else:
-            logger.error(
-                f"Unknown composition type. "
-                f"Composition: {composition}. "
-                f"Paragraph: {paragraph}. ",
-            )
+            items.append((comp, None, []))
+
+    # 2. Group items into lines based on Y coordinates
+    lines = []
+    current_line_chars = []
+    prev_y = None
+    
+    for comp, y, chars in items:
+        if comp.pdf_same_style_unicode_characters:
+            if current_line_chars:
+                lines.append(get_char_unicode_string(current_line_chars))
+                current_line_chars = []
+            lines.append(comp.pdf_same_style_unicode_characters.unicode)
+            prev_y = None
             continue
-    return get_char_unicode_string(chars)
+            
+        if y is not None:
+            if prev_y is not None and abs(y - prev_y) > 3.0:
+                # Different line vertically
+                if current_line_chars:
+                    lines.append(get_char_unicode_string(current_line_chars))
+                    current_line_chars = []
+            current_line_chars.extend(chars)
+            prev_y = y
+        else:
+            current_line_chars.extend(chars)
+            
+    if current_line_chars:
+        lines.append(get_char_unicode_string(current_line_chars))
+        
+    return "\n".join(lines)
 
 
 SPACE_REGEX = regex.compile(r"\s+", regex.UNICODE)
@@ -277,12 +311,18 @@ def get_char_unicode_string(chars: list[PdfCharacter | str]) -> str:
         if chars[i].char_unicode == " ":
             continue
 
-        # 如果两个字符都是 PdfCharacter，检查间距
-        if i < len(chars) - 1 and isinstance(chars[i + 1], PdfCharacter):
-            distance = chars[i + 1].box.x - chars[i].box.x2
-            if distance >= median_distance or Layout.is_newline(  # 间距大于中位数
+        # Find the next PdfCharacter to check spacing/newline
+        next_char = None
+        for j in range(i + 1, len(chars)):
+            if isinstance(chars[j], PdfCharacter):
+                next_char = chars[j]
+                break
+
+        if next_char is not None:
+            distance = next_char.box.x - chars[i].box.x2
+            if distance >= median_distance or Layout.is_newline(
                 chars[i],
-                chars[i + 1],
+                next_char,
             ):  # 换行
                 unicode_chars.append(" ")  # 添加空格
 
@@ -290,6 +330,11 @@ def get_char_unicode_string(chars: list[PdfCharacter | str]) -> str:
     # use unicode regex to replace all space with " "
     normalize = unicodedata.normalize("NFKC", result)
     result = SPACE_REGEX.sub(" ", normalize).strip()
+    
+    # Merge hyphenated split words at line breaks
+    import re
+    result = re.sub(r"(\w+)-\s+([a-z]\w*)", r"\1\2", result)
+    
     return result
 
 
@@ -428,12 +473,14 @@ def add_space_dummy_chars(paragraph: PdfParagraph) -> None:
 
         # 检查两个组成部分之间是否需要添加空格
         distance = next_first_char.box.x - curr_last_char.box.x2
-        if distance > 1:  # 只考虑正向距离
+        is_nl = Layout.is_newline(curr_last_char, next_first_char)
+        if distance > 1 or is_nl:
+            space_width = max(3.0, distance) if not is_nl else 3.0
             # 创建一个 dummy 字符作为空格
             space_box = Box(
                 x=curr_last_char.box.x2,
                 y=curr_last_char.box.y,
-                x2=curr_last_char.box.x2 + distance,
+                x2=curr_last_char.box.x2 + space_width,
                 y2=curr_last_char.box.y2,
             )
 

@@ -926,13 +926,12 @@ class Typesetting:
                     "Could not find a mode for paragraph scales. Falling back to median."
                 )
                 mode_scale = statistics.median(all_scales)
-            # 将所有大于众数的值修改为众数
+            # Force all paragraphs to use the exact same scale to keep font size synchronized,
+            # while setting a floor of 0.8 to prevent microscopic, unreadable text sizes.
+            uniform_scale = max(mode_scale, 0.8)
             for paragraph in all_paragraphs:
-                if (
-                    paragraph.optimal_scale is not None
-                    and paragraph.optimal_scale > mode_scale
-                ):
-                    paragraph.optimal_scale = mode_scale
+                if paragraph.optimal_scale is not None:
+                    paragraph.optimal_scale = uniform_scale
         else:
             logger.error(
                 "document_scales is empty, there seems no paragraph in this PDF"
@@ -966,9 +965,122 @@ class Typesetting:
         box = paragraph.box
         scale = initial_scale
         line_skip = 1.50 if self.is_cjk else 1.3
+
+        # Enforce minimum box height for title paragraphs based on font size and line skip to prevent unnecessary wraps
+        max_font_size = paragraph.pdf_style.font_size if (paragraph.pdf_style and paragraph.pdf_style.font_size) else 10.0
+        if typesetting_units:
+            unit_sizes = [u.font_size for u in typesetting_units if u.font_size]
+            if unit_sizes:
+                max_font_size = max(unit_sizes)
+        min_height = max(15.0, max_font_size * line_skip + 2.0)
+        if paragraph.layout_label == "title" and (box.y2 - box.y) < min_height:
+            box = Box(x=box.x, y=box.y2 - min_height, x2=box.x2, y2=box.y2)
+            paragraph.box = box
+
+        # Pre-check: short text (e.g. a footnote marker) that only just
+        # overflows the original box width otherwise gets wrapped onto an
+        # extra line even when there's free space to its right. If widening
+        # up to get_max_right_space (which already checks for collisions
+        # with other paragraphs/chars/figures on the page) would fit
+        # everything on one line, do that instead of wrapping. This MUST run
+        # before the vertical pre-check below: if it ran after, the vertical
+        # check would already have expanded box height to fit the (soon to
+        # be eliminated) wrapped layout, leaving a too-tall box with dead
+        # space below the now-single-line text once widened.
+        try:
+            single_line_width = sum(u.width for u in typesetting_units) * scale
+            if single_line_width > (box.x2 - box.x):
+                max_x = self.get_max_right_space(box, page, paragraph) - 5
+                if max_x > box.x2 and (max_x - box.x) >= single_line_width:
+                    box = Box(x=box.x, y=box.y, x2=max_x, y2=box.y2)
+                    paragraph.box = box
+        except Exception:
+            pass
+
+        # Pre-check layout at initial scale and expand box vertically if needed to prevent text truncation
+        try:
+            temp_units, temp_fit = self._layout_typesetting_units(
+                typesetting_units,
+                box,
+                scale,
+                line_skip,
+                paragraph,
+                page,
+                use_english_line_break,
+            )
+            if not temp_fit and temp_units:
+                lowest_y = min(u.box.y for u in temp_units if u.box)
+                if lowest_y < box.y:
+                    expanded_box = Box(x=box.x, y=lowest_y - 2.0, x2=box.x2, y2=box.y2)
+                    box = expanded_box
+                    paragraph.box = expanded_box
+        except Exception:
+            pass
+
         min_scale = 0.1
         expand_space_flag = 0
         final_typeset_units = None
+
+        if apply_layout:
+            try:
+                # Direct layout at the precomputed scale (initial_scale) to guarantee uniform size
+                typeset_units, all_units_fit = self._layout_typesetting_units(
+                    typesetting_units,
+                    box,
+                    scale,
+                    line_skip,
+                    paragraph,
+                    page,
+                    use_english_line_break,
+                )
+                # Check if it is a title or table cell
+                is_inside_table = False
+                if paragraph.box and hasattr(page, "page_layout"):
+                    px = (paragraph.box.x + paragraph.box.x2) / 2.0
+                    py = (paragraph.box.y + paragraph.box.y2) / 2.0
+                    for layout in page.page_layout:
+                        if layout.class_name == "table" and layout.box:
+                            l_y1 = -layout.box.y2
+                            l_y2 = -layout.box.y
+                            if (layout.box.x - 2.0 <= px <= layout.box.x2 + 2.0 and
+                                l_y1 - 2.0 <= py <= l_y2 + 2.0):
+                                is_inside_table = True
+                                break
+                # NOTE: "table" in layout_label also matches "table_caption"/
+                # "table_footnote" -- those are normal prose about the table,
+                # not the table grid itself, and shouldn't be forced through
+                # the strict must-fit-or-shrink-further loop below (that loop
+                # is what crushes caption font size down to the 10% absolute
+                # floor when a longer translation needs more lines than the
+                # caption's original, English-sized box height allows).
+                is_caption_or_footnote = paragraph.layout_label and (
+                    "caption" in paragraph.layout_label
+                    or "footnote" in paragraph.layout_label
+                )
+                is_title_or_table = (
+                    not is_caption_or_footnote
+                    and (
+                        paragraph.layout_label in ["title", "table"]
+                        or (paragraph.layout_label and ("table" in paragraph.layout_label or "header" in paragraph.layout_label))
+                        or is_inside_table
+                    )
+                )
+                if not is_title_or_table or all_units_fit:
+                    paragraph.scale = scale
+                    paragraph.pdf_paragraph_composition = []
+                    for unit in typeset_units:
+                        chars, curves, forms = unit.render()
+                        for char in chars:
+                            paragraph.pdf_paragraph_composition.append(
+                                PdfParagraphComposition(pdf_character=char),
+                            )
+                        for curve in curves:
+                            page.pdf_curve.append(curve)
+                        for form in forms:
+                            page.pdf_form.append(form)
+                    return scale, typeset_units
+            except Exception as e:
+                logger.warning(f"Failed to apply precomputed scale directly, falling back to loop search: {e}")
 
         while scale >= min_scale:
             try:
@@ -979,6 +1091,7 @@ class Typesetting:
                     scale,
                     line_skip,
                     paragraph,
+                    page,
                     use_english_line_break,
                 )
 
@@ -1004,62 +1117,51 @@ class Typesetting:
                 # 如果布局检查出错，继续尝试下一个缩放因子
                 pass
 
-            # 添加与原 retypeset 一致的逻辑检查
-            if not hasattr(paragraph, "debug_id") or not paragraph.debug_id:
-                return scale, final_typeset_units
-
             # 减小缩放因子
             if scale > 0.6:
                 scale -= 0.05
             else:
                 scale -= 0.1
 
-            if scale < 0.7:
+            if scale < 0.95:
                 space_expanded = False  # 标记是否成功扩展了空间
 
                 if expand_space_flag == 0:
-                    # 尝试向下扩展
+                    # 尝试向右扩展 (优先向右扩展，且在 scale 稍微减小时立即尝试)
                     try:
-                        min_y = self.get_max_bottom_space(box, page) + 2
-                        if min_y < box.y:
-                            expanded_box = Box(x=box.x, y=min_y, x2=box.x2, y2=box.y2)
+                        max_x = self.get_max_right_space(box, page, paragraph) - 5
+                        if max_x > box.x2:
+                            expanded_box = Box(x=box.x, y=box.y, x2=max_x, y2=box.y2)
                             box = expanded_box
-                            if apply_layout:
-                                # 更新段落的边界框
-                                paragraph.box = expanded_box
+                            paragraph.box = expanded_box
                             space_expanded = True
                     except Exception:
                         pass
                     expand_space_flag = 1
 
-                    # 只有成功扩展空间时才 continue，否则继续减小 scale
+                    # 成功向右扩展后，重置 scale 到 initial_scale 重新开始，争取不缩放字体
                     if space_expanded:
+                        scale = initial_scale
                         continue
 
-                elif expand_space_flag == 1:
-                    # 尝试向右扩展
+                elif expand_space_flag == 1 and scale < 0.95:
+                    # 尝试向下扩展 (作为备选方案，且只有在缩放比例较小 scale < 0.95 时才尝试)
                     try:
-                        max_x = self.get_max_right_space(box, page) - 5
-                        if max_x > box.x2:
-                            expanded_box = Box(x=box.x, y=box.y, x2=max_x, y2=box.y2)
+                        min_y = self.get_max_bottom_space(box, page) + 6 # 留出 6pt 安全边距，防止重叠
+                        if min_y < box.y:
+                            expanded_box = Box(x=box.x, y=min_y, x2=box.x2, y2=box.y2)
                             box = expanded_box
-                            if apply_layout:
-                                # 更新段落的边界框
-                                paragraph.box = expanded_box
+                            paragraph.box = expanded_box
                             space_expanded = True
                     except Exception:
                         pass
                     expand_space_flag = 2
 
-                    # 只有成功扩展空间时才 continue，否则继续减小 scale
+                    # 成功向下扩展后，将 scale 重置到 0.90 重新开始，尽量使用较健康字号
                     if space_expanded:
+                        scale = 0.90
                         continue
 
-                # 只有在扩展尝试阶段 (expand_space_flag < 2) 且扩展失败时才重置 scale
-                # 当 expand_space_flag >= 2 时，说明已经尝试过所有扩展，应该继续正常的 scale 减小
-                if expand_space_flag < 2:
-                    # 如果无法扩展空间，重置 scale 并继续循环
-                    scale = 1.0
 
         # 如果仍然放不下，尝试去除英文换行限制
         if use_english_line_break:
@@ -1073,6 +1175,32 @@ class Typesetting:
             )
 
         # 最后返回最小缩放因子
+        if apply_layout and final_typeset_units is None:
+            try:
+                typeset_units, _ = self._layout_typesetting_units(
+                    typesetting_units,
+                    box,
+                    min_scale,
+                    line_skip,
+                    paragraph,
+                    page,
+                    use_english_line_break,
+                )
+                paragraph.scale = min_scale
+                paragraph.pdf_paragraph_composition = []
+                for unit in typeset_units:
+                    chars, curves, forms = unit.render()
+                    for char in chars:
+                        paragraph.pdf_paragraph_composition.append(
+                            PdfParagraphComposition(pdf_character=char),
+                        )
+                    for curve in curves:
+                        page.pdf_curve.append(curve)
+                    for form in forms:
+                        page.pdf_form.append(form)
+                final_typeset_units = typeset_units
+            except Exception as e:
+                logger.error(f"Failed to apply fallback typesetting layout: {e}")
         return min_scale, final_typeset_units
 
     def _get_optimal_scale(
@@ -1135,6 +1263,10 @@ class Typesetting:
                 self.render_page(page)
 
     def render_page(self, page: il_version_1.Page):
+        self._original_paragraph_boxes = {
+            id(p): (p.box.x, p.box.y, p.box.x2, p.box.y2)
+            for p in page.pdf_paragraph if p.box
+        }
         fonts: dict[
             str | int,
             il_version_1.PdfFont | dict[str, il_version_1.PdfFont],
@@ -1155,60 +1287,57 @@ class Typesetting:
         ):
             self.add_watermark(page)
         try:
-            para_index = index.Index()
-            para_map = {}
-            #
-            valid_paras = [
-                p
-                for p in page.pdf_paragraph
-                if p.box
-                and all(c is not None for c in [p.box.x, p.box.y, p.box.x2, p.box.y2])
-            ]
+            valid_paras = sorted(
+                [
+                    p
+                    for p in page.pdf_paragraph
+                    if p.box
+                    and all(c is not None for c in [p.box.x, p.box.y, p.box.x2, p.box.y2])
+                ],
+                key=lambda p: p.box.y2,
+                reverse=True
+            )
 
-            for i, para in enumerate(valid_paras):
-                para_map[i] = para
-                para_index.insert(i, box_to_tuple(para.box))
+            # 1. Group paragraphs into rows based on top Y coordinate proximity (tolerance < 3.0pt)
+            # Only group into the same row if they are table cells or horizontally overlapping to prevent column cross-contamination
+            rows = []
+            for p in valid_paras:
+                matched_row = None
+                for r in rows:
+                    if abs(r[0].box.y2 - p.box.y2) < 3.0:
+                        is_table_cell = (
+                            (p.layout_label and "table" in p.layout_label)
+                            or (r[0].layout_label and "table" in r[0].layout_label)
+                        )
+                        horiz_overlap = not (p.box.x2 < r[0].box.x or p.box.x > r[0].box.x2)
+                        if is_table_cell or horiz_overlap:
+                            matched_row = r
+                            break
+                if matched_row is not None:
+                    matched_row.append(p)
+                else:
+                    rows.append([p])
 
-            for i, p_upper in para_map.items():
-                if not (p_upper.box and p_upper.box.y is not None):
-                    continue
-
-                # Calculate paragraph height and set required gap accordingly
-                para_height = p_upper.box.y2 - p_upper.box.y
-                required_gap = 0.5 if para_height < 36 else 3
-
-                check_area = il_version_1.Box(
-                    x=p_upper.box.x,
-                    y=p_upper.box.y - required_gap,
-                    x2=p_upper.box.x2,
-                    y2=p_upper.box.y,
-                )
-
-                candidate_ids = list(para_index.intersection(box_to_tuple(check_area)))
-
-                conflicting_paras = []
-                for para_id in candidate_ids:
-                    if para_id == i:
-                        continue
-                    p_lower = para_map[para_id]
-                    if not (
-                        p_lower.box
-                        and p_upper.box
-                        and p_lower.box.x2 < p_upper.box.x
-                        or p_lower.box.x > p_upper.box.x2
-                    ):
-                        conflicting_paras.append(p_lower)
-
-                if conflicting_paras:
-                    max_y2 = max(
-                        p.box.y2
-                        for p in conflicting_paras
-                        if p.box and p.box.y2 is not None
-                    )
-
-                    new_y = max_y2 + required_gap
-                    if p_upper.box and new_y < p_upper.box.y2:
-                        p_upper.box.y = new_y
+            # 2. Sweep rows top-to-bottom and shift them downwards to resolve overlaps
+            for k in range(1, len(rows)):
+                max_shift = 0.0
+                for p_lower in rows[k]:
+                    for j in range(k):
+                        for p_upper in rows[j]:
+                            # Horizontal overlap check
+                            if not (p_lower.box.x2 < p_upper.box.x or p_lower.box.x > p_upper.box.x2):
+                                # Vertical overlap check
+                                para_height = p_upper.box.y2 - p_upper.box.y
+                                required_gap = 1.5 if para_height < 36 else 4.0
+                                if p_lower.box.y2 + required_gap > p_upper.box.y:
+                                    shift = (p_lower.box.y2 + required_gap) - p_upper.box.y
+                                    if shift > max_shift:
+                                        max_shift = shift
+                if max_shift > 0.0:
+                    # Shift all paragraphs in the current row by max_shift
+                    for p in rows[k]:
+                        p.box.y -= max_shift
+                        p.box.y2 -= max_shift
         except Exception as e:
             logger.warning(
                 f"Failed to adjust paragraph positions on page {page.page_number}: {e}"
@@ -1260,9 +1389,57 @@ class Typesetting:
             il_version_1.PdfFont | dict[str, il_version_1.PdfFont],
         ],
     ):
+        if paragraph.unicode and ("References" in paragraph.unicode or "Tài liệu" in paragraph.unicode or "TÀI LIỆU" in paragraph.unicode or "Dich] References" in paragraph.unicode):
+            logger.info(f"DEBUG REF: box={paragraph.box}, optimal_scale={paragraph.optimal_scale}, unicode={repr(paragraph.unicode)}")
         typesetting_units = self.create_typesetting_units(paragraph, fonts)
-        # 如果所有单元都可以直接传递，则直接传递
+        # Check if the paragraph was shifted (coordinates changed due to overlaps/alignment)
+        is_shifted = False
+        orig = None
+        if paragraph.box and id(paragraph) in getattr(self, "_original_paragraph_boxes", {}):
+            orig = self._original_paragraph_boxes[id(paragraph)]
+            curr = (paragraph.box.x, paragraph.box.y, paragraph.box.x2, paragraph.box.y2)
+            if curr != orig:
+                is_shifted = True
+
+        # 如果所有单元都可以直接传递（未被翻译的文本，如表格数字、公式）
         if all(unit.can_passthrough for unit in typesetting_units):
+            # 如果发生了位置偏移，我们直接在原字符/公式对象上应用平移，从而避免强制重新排版导致的换行和重叠问题
+            if is_shifted and orig is not None:
+                dx = paragraph.box.x - orig[0]
+                dy = paragraph.box.y - orig[1]
+                for unit in typesetting_units:
+                    if unit.char:
+                        char = unit.char
+                        if char.box:
+                            char.box.x += dx
+                            char.box.x2 += dx
+                            char.box.y += dy
+                            char.box.y2 += dy
+                        if char.visual_bbox and char.visual_bbox.box:
+                            char.visual_bbox.box.x += dx
+                            char.visual_bbox.box.x2 += dx
+                            char.visual_bbox.box.y += dy
+                            char.visual_bbox.box.y2 += dy
+                    if unit.formular:
+                        form = unit.formular
+                        if form.box:
+                            form.box.x += dx
+                            form.box.x2 += dx
+                            form.box.y += dy
+                            form.box.y2 += dy
+                        if form.pdf_character:
+                            for char in form.pdf_character:
+                                if char.box:
+                                    char.box.x += dx
+                                    char.box.x2 += dx
+                                    char.box.y += dy
+                                    char.box.y2 += dy
+                                if char.visual_bbox and char.visual_bbox.box:
+                                    char.visual_bbox.box.x += dx
+                                    char.visual_bbox.box.x2 += dx
+                                    char.visual_bbox.box.y += dy
+                                    char.visual_bbox.box.y2 += dy
+
             paragraph.scale = 1.0
             paragraph.pdf_paragraph_composition = self.create_passthrough_composition(
                 typesetting_units,
@@ -1304,6 +1481,7 @@ class Typesetting:
         scale: float,
         line_skip: float,
         paragraph: il_version_1.PdfParagraph,
+        page,
         use_english_line_break: bool = True,
     ) -> tuple[list[TypesettingUnit], bool]:
         """布局排版单元。
@@ -1323,8 +1501,14 @@ class Typesetting:
                 font_sizes.append(unit.font_size)
             if unit.char and unit.char.pdf_style and unit.char.pdf_style.font_size:
                 font_sizes.append(unit.char.pdf_style.font_size)
-        font_sizes.sort()
-        font_size = statistics.mode(font_sizes)
+        if not font_sizes:
+            font_size = paragraph.pdf_style.font_size if (paragraph.pdf_style and paragraph.pdf_style.font_size) else 10.0
+        else:
+            font_sizes.sort()
+            try:
+                font_size = statistics.mode(font_sizes)
+            except statistics.StatisticsError:
+                font_size = font_sizes[0]
 
         space_width = (
             self.font_mapper.base_font.char_lengths("你", font_size * scale)[0] * 0.5
@@ -1362,6 +1546,20 @@ class Typesetting:
             current_x += space_width * 4
         # 遍历所有排版单元
         for i, unit in enumerate(typesetting_units):
+            # Force line break on newline character
+            if unit.try_get_unicode() == '\n':
+                current_x = box.x
+                if current_line_heights:
+                    max_height = max(current_line_heights)
+                    mode_height = statistics.mode(current_line_heights)
+                    current_y -= max(mode_height * line_skip, max_height * 1.05)
+                else:
+                    current_y -= avg_height * line_skip
+                line_ys.append(current_y)
+                line_height = 0.0
+                current_line_heights = []
+                continue
+
             # 计算当前单元在当前缩放下的尺寸
             unit_width = unit.width * scale
             unit_height = unit.height * scale
@@ -1403,8 +1601,8 @@ class Typesetting:
             else:
                 width_before_next_break_point = 0
 
-            # 如果当前行放不下这个元素，换行
-            if not unit.is_hung_punctuation and (
+            # 如果当前行放不下这个元素，且不是行首，则换行
+            if not unit.is_hung_punctuation and current_x > box.x and (
                 (current_x + unit_width > box.x2)
                 or (
                     use_english_line_break
@@ -1435,6 +1633,7 @@ class Typesetting:
 
                 if unit.is_space:
                     line_height = max(line_height, unit_height)
+                    current_x += unit_width
                     continue
 
             # 放置当前单元
@@ -1452,6 +1651,35 @@ class Typesetting:
                 logger.warning(f"坐标回绕！！！TypesettingUnit: {unit.box}, ")
 
             last_unit = relocated_unit
+
+        # Get original line count based on vertical Y coordinates of original characters
+        orig_y_coords = set()
+        for comp in paragraph.pdf_paragraph_composition:
+            if comp.pdf_character and comp.pdf_character.box:
+                orig_y_coords.add(round(comp.pdf_character.box.y, 1))
+        orig_line_count = len(orig_y_coords) if orig_y_coords else 1
+
+        # Check if the paragraph box falls inside a table layout region on the page
+        is_table_layout = False
+        if paragraph.box and hasattr(page, "page_layout"):
+            px = (paragraph.box.x + paragraph.box.x2) / 2.0
+            py = (paragraph.box.y + paragraph.box.y2) / 2.0
+            for layout in page.page_layout:
+                if layout.class_name == "table" and layout.box:
+                    l_y1 = -layout.box.y2
+                    l_y2 = -layout.box.y
+                    if (layout.box.x - 2.0 <= px <= layout.box.x2 + 2.0 and
+                        l_y1 - 2.0 <= py <= l_y2 + 2.0):
+                        is_table_layout = True
+                        break
+
+        is_title_or_table = (
+            paragraph.layout_label in ["title", "table"]
+            or (paragraph.layout_label and ("table" in paragraph.layout_label or "header" in paragraph.layout_label))
+            or is_table_layout
+        )
+        if is_title_or_table and len(line_ys) > orig_line_count:
+            all_units_fit = False
 
         return typeset_units, all_units_fit
 
@@ -1472,17 +1700,38 @@ class Typesetting:
                 font = fonts[font_id]
             return font
 
+        prev_was_line = False
         for composition in paragraph.pdf_paragraph_composition:
             if composition is None:
                 continue
             if composition.pdf_line:
+                if prev_was_line:
+                    first_char = composition.pdf_line.pdf_character[0] if composition.pdf_line.pdf_character else None
+                    if first_char:
+                        style = first_char.pdf_style if first_char.pdf_style else paragraph.pdf_style
+                        font_size = max(4.0, (style.font_size if (style and style.font_size) else 10.0) - 2.0)
+                        font = get_font(style.font_id, paragraph.xobj_id) if (style and style.font_id) else None
+                        result.append(
+                            TypesettingUnit(
+                                unicode='\n',
+                                font=font,
+                                font_size=font_size,
+                                style=style,
+                                xobj_id=paragraph.xobj_id or 0,
+                            )
+                        )
                 result.extend(
                     [
                         TypesettingUnit(char=char)
                         for char in composition.pdf_line.pdf_character
                     ],
                 )
-            elif composition.pdf_character:
+                prev_was_line = True
+                continue
+
+            prev_was_line = False
+
+            if composition.pdf_character:
                 result.append(
                     TypesettingUnit(
                         char=composition.pdf_character,
@@ -1524,7 +1773,7 @@ class Typesetting:
                                     char_unicode,
                                 ),
                                 original_font=font,
-                                font_size=style.font_size,
+                                font_size=max(4.0, style.font_size - 2.0),
                                 style=style,
                                 xobj_id=paragraph.xobj_id,
                                 debug_info=composition.pdf_same_style_unicode_characters.debug_info
@@ -1579,12 +1828,13 @@ class Typesetting:
                 )
         return composition
 
-    def get_max_right_space(self, current_box: Box, page) -> float:
+    def get_max_right_space(self, current_box: Box, page, paragraph=None) -> float:
         """获取段落右侧最大可用空间
 
         Args:
             current_box: 当前段落的边界框
             page: 当前页面
+            paragraph: 当前优化的段落，用于排除自身的字符
 
         Returns:
             可以扩展到的最大 x 坐标
@@ -1592,9 +1842,25 @@ class Typesetting:
         # 获取页面的裁剪框作为初始最大限制
         max_x = page.cropbox.box.x2 * 0.9
 
+        # 收集需要忽略的属于当前段落本身的字符ID
+        skip_char_ids = set()
+        if paragraph is not None:
+            for comp in paragraph.pdf_paragraph_composition:
+                if comp.pdf_character:
+                    skip_char_ids.add(id(comp.pdf_character))
+                elif comp.pdf_line:
+                    for char in comp.pdf_line.pdf_character:
+                        skip_char_ids.add(id(char))
+                elif comp.pdf_same_style_characters:
+                    for char in comp.pdf_same_style_characters.pdf_character:
+                        skip_char_ids.add(id(char))
+                elif comp.pdf_formula and comp.pdf_formula.pdf_character:
+                    for char in comp.pdf_formula.pdf_character:
+                        skip_char_ids.add(id(char))
+
         # 检查所有可能的阻挡元素
         for para in page.pdf_paragraph:
-            if para.box == current_box or para.box is None:  # 跳过当前段落
+            if para == paragraph or para.box == current_box or para.box is None:  # 跳过当前段落
                 continue
             # 只考虑在当前段落右侧且有垂直重叠的元素
             if para.box.x > current_box.x and not (
@@ -1602,6 +1868,8 @@ class Typesetting:
             ):
                 max_x = min(max_x, para.box.x)
         for char in page.pdf_character:
+            if id(char) in skip_char_ids:
+                continue
             if char.box.x > current_box.x and not (
                 char.box.y >= current_box.y2 or char.box.y2 <= current_box.y
             ):

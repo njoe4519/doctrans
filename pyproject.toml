@@ -61,6 +61,7 @@ dependencies = [
     "fastapi>=0.111.0",
     "uvicorn>=0.30.0",
     "python-multipart>=0.0.9",
+    "mineru[all]>=3.0.4",
 ]
 
 [project.optional-dependencies]
@@ -204,3 +205,9 @@ reportGeneralTypeIssues = false
 reportUnknownVariableType = false
 reportMissingParameterType = false
 reportUnknownParameterType = false
+
+[tool.uv]
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'"
+]
+

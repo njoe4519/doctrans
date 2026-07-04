@@ -1,9 +1,24 @@
 import logging
+import re
 import httpx
 from openai import OpenAI
 from typing import List, Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
+
+LANGUAGE_CODE_TO_NAME = {
+    "vi": "Vietnamese",
+    "en": "English",
+    "zh": "Chinese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "fr": "French",
+    "de": "German",
+    "es": "Spanish",
+    "ru": "Russian",
+    "it": "Italian",
+    "pt": "Portuguese",
+}
 
 class OllamaTranslator:
     def __init__(
@@ -13,13 +28,17 @@ class OllamaTranslator:
         api_key: str = "ollama",
         lang_in: str = "en",
         lang_out: str = "vi",
+        think: Optional[bool] = None,
     ):
         self.model_name = model_name
         self.base_url = base_url
         self.api_key = api_key
         self.lang_in = lang_in
         self.lang_out = lang_out
-        
+        # Ollama's `think` toggle -- disables the <think> block on
+        # reasoning-capable models (e.g. Gemma 4). None leaves it unset.
+        self.think = think
+
         # Initialize OpenAI compatible client
         self.client = OpenAI(
             base_url=self.base_url,
@@ -56,19 +75,23 @@ class OllamaTranslator:
         if text in self.cache:
             return self.cache[text]
 
+        lang_in_name = LANGUAGE_CODE_TO_NAME.get(self.lang_in.lower(), self.lang_in)
+        lang_out_name = LANGUAGE_CODE_TO_NAME.get(self.lang_out.lower(), self.lang_out)
+
         system_prompt = (
             "You are a professional, authentic machine translation engine. "
-            f"You translate document content from {self.lang_in} to {self.lang_out}."
+            f"You translate document content from {lang_in_name} to {lang_out_name}."
         )
         
         user_prompt = (
-            f"Translate the following text into {self.lang_out}. "
+            f"Translate the following text into {lang_out_name}. "
             "Output the translation ONLY. Do not write any explanations, notes, or preambles. "
             "Preserve any special placeholders or tags (like <b1>, </b1>, or LaTeX formulas) exactly as they are.\n\n"
             f"Text to translate:\n{text}"
         )
 
         try:
+            extra_body = {"think": self.think} if self.think is not None else {}
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=[
@@ -76,8 +99,11 @@ class OllamaTranslator:
                     {"role": "user", "content": user_prompt},
                 ],
                 temperature=0.3,
+                extra_body=extra_body,
             )
             translation = response.choices[0].message.content.strip()
+            # Safety net in case a reasoning model ignores the think toggle.
+            translation = re.sub(r"<think>.*?</think>", "", translation, flags=re.DOTALL).strip()
             self.cache[text] = translation
             return translation
         except Exception as e:

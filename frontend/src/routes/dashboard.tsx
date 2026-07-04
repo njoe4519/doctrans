@@ -33,6 +33,8 @@ const recents = [
 ];
 
 function Dashboard() {
+  const [activeTab, setActiveTab] = useState("Dashboard");
+
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       {/* Sidebar */}
@@ -49,15 +51,16 @@ function Dashboard() {
           {navItems.map((n) => (
             <button
               key={n.label}
+              onClick={() => setActiveTab(n.label)}
               className={`group flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${
-                n.active
+                activeTab === n.label
                   ? "bg-white/[0.06] text-foreground"
                   : "text-muted-foreground hover:bg-white/[0.03] hover:text-foreground"
               }`}
             >
               <n.icon className="h-4 w-4" />
               <span>{n.label}</span>
-              {n.active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-gradient-accent" />}
+              {activeTab === n.label && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-gradient-accent" />}
             </button>
           ))}
         </nav>
@@ -80,7 +83,7 @@ function Dashboard() {
           <div className="flex items-center gap-2 text-sm">
             <Link to="/" className="text-muted-foreground transition hover:text-foreground">Home</Link>
             <span className="text-muted-foreground/40">/</span>
-            <span className="font-medium">Dashboard</span>
+            <span className="font-medium">{activeTab}</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="hidden items-center gap-2 rounded-full border border-border bg-white/[0.03] px-3 py-1.5 text-sm sm:flex">
@@ -101,29 +104,243 @@ function Dashboard() {
         </header>
 
         <div className="flex-1 space-y-8 p-6 lg:p-10">
-          {/* Header */}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
-            <div className="min-w-0">
-              <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">Good morning, Jamie</h1>
-              <p className="mt-1 text-sm text-muted-foreground">Drop a document to translate, or pick up where you left off.</p>
-            </div>
-            <div className="flex shrink-0 gap-2 text-xs">
-              <Stat label="Translated" value="38" delta="+12" />
-              <Stat label="Pages" value="1,240" delta="+182" />
-            </div>
-          </div>
+          {activeTab === "Dashboard" && (
+            <>
+              {/* Header */}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
+                <div className="min-w-0">
+                  <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">Good morning, Jamie</h1>
+                  <p className="mt-1 text-sm text-muted-foreground">Drop a document to translate, or pick up where you left off.</p>
+                </div>
+                <div className="flex shrink-0 gap-2 text-xs">
+                  <Stat label="Translated" value="38" delta="+12" />
+                  <Stat label="Pages" value="1,240" delta="+182" />
+                </div>
+              </div>
 
-          {/* Upload */}
-          <UploadCard />
+              {/* Upload */}
+              <UploadCard />
 
-          {/* Recent + Preview */}
-          <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-            <RecentDocs />
-            <PreviewPanel />
-          </div>
+              {/* Recent + Preview */}
+              <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+                <RecentDocs />
+                <PreviewPanel />
+              </div>
+            </>
+          )}
+
+          {activeTab === "Settings" && <SettingsTab />}
         </div>
       </main>
     </div>
+  );
+}
+
+function SettingsTab() {
+  const [settings, setSettings] = useState({
+    ollama_model: "qwen2.5:8b",
+    ollama_url: "http://localhost:11434/v1",
+    api_key: "ollama",
+    mineru_api: "",
+    no_think: false,
+    modal_vllm_url: "",
+    modal_mineru_url: "",
+    modal_gpu_token: "",
+    use_cloud: false,
+    cloud_model: "Qwen/Qwen3.6-35B-A3B",
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((data) => {
+        setSettings(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        toast.error("Failed to load settings");
+        setLoading(false);
+      });
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      if (!res.ok) throw new Error("Failed to save settings");
+      const data = await res.json();
+      setSettings(data.settings);
+      toast.success("Settings saved successfully!");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="text-center py-10 text-muted-foreground text-sm">Loading settings…</div>;
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="glass shadow-card max-w-2xl rounded-3xl p-6 sm:p-8"
+    >
+      <h2 className="text-xl font-semibold mb-6">Settings</h2>
+      <form onSubmit={handleSave} className="space-y-6">
+        
+        {/* Cloud Modal settings */}
+        <div className="space-y-4 rounded-2xl border border-white/5 bg-[#0c0c0e]/30 p-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-sm font-semibold">Translate via Modal Cloud GPU</div>
+              <div className="text-xs text-muted-foreground mt-0.5">Use remote serverless GPUs for ultra-fast translations.</div>
+            </div>
+            <label className="relative inline-flex cursor-pointer items-center">
+              <input 
+                type="checkbox" 
+                checked={settings.use_cloud} 
+                onChange={(e) => setSettings({ ...settings, use_cloud: e.target.checked })}
+                className="peer sr-only"
+              />
+              <div className="peer h-6 w-11 rounded-full bg-white/10 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-gradient-accent peer-checked:after:translate-x-full" />
+            </label>
+          </div>
+
+          {settings.use_cloud && (
+            <div className="space-y-4 pt-3 border-t border-white/5">
+              <div className="text-[11px] text-muted-foreground/80">
+                Deploy the GPU-only service once (<code>modal deploy backend/doctranslate/modal_runner.py</code>),
+                then paste the two endpoint URLs it prints below. Only the vLLM/MinerU GPU calls run on Modal --
+                PDF parsing and rendering stay on this machine, so you're only billed for actual GPU time.
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">vLLM Endpoint URL</label>
+                  <input
+                    type="text"
+                    placeholder="https://...--vllm-endpoint.modal.run/v1"
+                    value={settings.modal_vllm_url}
+                    onChange={(e) => setSettings({ ...settings, modal_vllm_url: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">MinerU Endpoint URL</label>
+                  <input
+                    type="text"
+                    placeholder="https://...--mineru-endpoint.modal.run/parse"
+                    value={settings.modal_mineru_url}
+                    onChange={(e) => setSettings({ ...settings, modal_mineru_url: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">GPU Auth Token</label>
+                  <input
+                    type="password"
+                    placeholder={settings.modal_gpu_token ? "••••••••••••" : "matches GPU_AUTH_TOKEN secret"}
+                    value={settings.modal_gpu_token}
+                    onChange={(e) => setSettings({ ...settings, modal_gpu_token: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Cloud LLM Model</label>
+                  <input
+                    type="text"
+                    placeholder="Qwen/Qwen3.6-35B-A3B"
+                    value={settings.cloud_model}
+                    onChange={(e) => setSettings({ ...settings, cloud_model: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Local settings */}
+        <div className="space-y-4 rounded-2xl border border-white/5 bg-[#0c0c0e]/30 p-5">
+          <div className="text-sm font-semibold">Local Translation Settings (Ollama)</div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ollama Model</label>
+              <input 
+                type="text"
+                value={settings.ollama_model}
+                onChange={(e) => setSettings({ ...settings, ollama_model: e.target.value })}
+                className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ollama API URL</label>
+              <input 
+                type="text"
+                value={settings.ollama_url}
+                onChange={(e) => setSettings({ ...settings, ollama_url: e.target.value })}
+                className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Local API Key (Optional)</label>
+            <input 
+              type="password"
+              placeholder="Leave empty or enter API key"
+              value={settings.api_key}
+              onChange={(e) => setSettings({ ...settings, api_key: e.target.value })}
+              className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">MinerU API URL / PDF Parsing WebUI</label>
+            <input
+              type="text"
+              placeholder="e.g. http://localhost:8000/api/v1/parse"
+              value={settings.mineru_api}
+              onChange={(e) => setSettings({ ...settings, mineru_api: e.target.value })}
+              className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+            />
+          </div>
+          <div className="flex items-center justify-between pt-1">
+            <div>
+              <div className="text-xs font-medium">Disable thinking mode</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">For reasoning-capable local models (e.g. Gemma 4) -- skips the &lt;think&gt; block for faster translation. No effect on other models.</div>
+            </div>
+            <label className="relative inline-flex cursor-pointer items-center shrink-0 ml-4">
+              <input
+                type="checkbox"
+                checked={settings.no_think}
+                onChange={(e) => setSettings({ ...settings, no_think: e.target.checked })}
+                className="peer sr-only"
+              />
+              <div className="peer h-6 w-11 rounded-full bg-white/10 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-gradient-accent peer-checked:after:translate-x-full" />
+            </label>
+          </div>
+        </div>
+
+        <button 
+          type="submit"
+          disabled={saving}
+          className="w-full rounded-full bg-gradient-accent py-2.5 text-xs font-semibold text-white shadow-glow transition hover:scale-[1.01] disabled:opacity-50"
+        >
+          {saving ? "Saving Settings…" : "Save Settings"}
+        </button>
+      </form>
+    </motion.div>
   );
 }
 

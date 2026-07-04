@@ -1,16 +1,11 @@
-# Logs
-web/logs
-web/*.log
-web/npm-debug.log*
-web/yarn-debug.log*
-web/yarn-error.log*
-web/pnpm-debug.log*
-web/lerna-debug.log*
+# Secrets -- never commit
+.env
+.env.*
+!.env.example
 
-web/node_modules
-web/dist
-web/dist-ssr
-web/*.local
+# doctranslate runtime data (uploaded/generated files, not source)
+doctranslate_uploads/
+doctranslate_outputs/
 
 memray*
 **/*.so
@@ -49,4 +44,8 @@ temp.jpg
 .serena
 .codex
 .repomap.tags.cache.v1/
+
+# Local tool index / scratch working files -- not source
+.codegraph/
+scratch/
 

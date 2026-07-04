@@ -621,6 +621,16 @@ class PdfCharacter:
             "type": "Element",
         },
     )
+    # Only set for characters at an arbitrary rotation (not 0deg/90deg) --
+    # see il_creater.on_lt_char. Lets the writer redraw them at their
+    # original angle verbatim instead of dropping them.
+    pdf_matrix: PdfMatrix | None = field(
+        default=None,
+        metadata={
+            "name": "pdfMatrix",
+            "type": "Element",
+        },
+    )
     vertical: bool | None = field(
         default=None,
         metadata={

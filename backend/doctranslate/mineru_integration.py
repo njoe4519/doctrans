@@ -31,27 +31,42 @@ MINERU_CLASS_MAP = {
 }
 
 class MinerULayoutModel(DocLayoutModel):
-    def __init__(self, mineru_api_url: str = None):
+    def __init__(self, mineru_api_url: str = None, mineru_api_token: str = None):
         """
-        mineru_api_url: URL to a MinerU local API endpoint (e.g. http://localhost:8000/parse)
+        mineru_api_url: URL to a MinerU API endpoint (local, or a remote GPU service
+            such as the one deployed from backend/doctranslate/modal_runner.py).
+        mineru_api_token: bearer token sent as `Authorization: Bearer <token>` when
+            calling a remote endpoint that requires it. Ignored for local endpoints
+            that don't check it.
         """
         self.mineru_api_url = mineru_api_url
+        self.mineru_api_token = mineru_api_token
         self._names = {
             0: 'title', 1: 'plain text', 2: 'abandon', 3: 'figure', 4: 'figure_caption',
             5: 'table', 6: 'table_caption', 7: 'table_footnote', 8: 'isolate_formula', 9: 'formula_caption'
         }
+        # Load local ONNX model for high-precision text block grouping
+        from babeldoc.docvision.doclayout import OnnxModel
+        self.onnx_model = OnnxModel.from_pretrained()
 
     @property
     def stride(self) -> int:
         return 32
 
     def _call_mineru_api(self, pdf_path: str) -> list:
-        """Call local MinerU API to parse the PDF layout."""
-        logger.info(f"Sending {pdf_path} to MinerU local API: {self.mineru_api_url}")
+        """Call a MinerU API (local or remote) to parse the PDF layout."""
+        logger.info(f"Sending {pdf_path} to MinerU API: {self.mineru_api_url}")
         try:
+            headers = (
+                {"Authorization": f"Bearer {self.mineru_api_token}"}
+                if self.mineru_api_token
+                else None
+            )
             with open(pdf_path, "rb") as f:
                 files = {"file": f}
-                response = httpx.post(self.mineru_api_url, files=files, timeout=600.0)
+                response = httpx.post(
+                    self.mineru_api_url, files=files, headers=headers, timeout=600.0
+                )
                 if response.status_code == 200:
                     return response.json().get("pdf_info", [])
                 else:
@@ -62,30 +77,73 @@ class MinerULayoutModel(DocLayoutModel):
             return []
 
     def _run_mineru_locally(self, pdf_path: str) -> list:
-        """Run MinerU model locally using magic_pdf/mineru package."""
-        logger.info("Running MinerU 2.5 Pro locally in Python...")
+        """Run MinerU model locally in a separate subprocess to prevent VRAM leakage."""
+        logger.info("Running MinerU Pro locally in a separate Python subprocess to preserve VRAM...")
+        import tempfile
+        import json
+        import subprocess
+        import sys
+        
+        # Create temp files for output json
+        fd, temp_json_path = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        
+        # Script content to execute in the subprocess
+        script = f"""
+import os
+import sys
+import json
+import tempfile
+from mineru.backend.vlm.vlm_analyze import doc_analyze as vlm_doc_analyze
+from mineru.data.data_reader_writer import FileBasedDataWriter
+
+pdf_path = {repr(pdf_path)}
+temp_json_path = {repr(temp_json_path)}
+
+try:
+    os.environ["MINERU_MODEL_SOURCE"] = "local"
+    with open(pdf_path, "rb") as f:
+        pdf_bytes = f.read()
+    temp_dir = tempfile.mkdtemp()
+    image_writer = FileBasedDataWriter(temp_dir)
+    middle_json, infer_result = vlm_doc_analyze(
+        pdf_bytes,
+        image_writer=image_writer,
+        backend="transformers"
+    )
+    result = middle_json.get("pdf_info", [])
+    with open(temp_json_path, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False)
+    sys.exit(0)
+except Exception as e:
+    print(f"Subprocess Error: {{e}}", file=sys.stderr)
+    sys.exit(1)
+"""
         try:
-            # Import magic-pdf / mineru packages dynamically
-            from magic_pdf.data.data_reader_writer import FileBasedDataReaderWriter
-            from magic_pdf.data.dataset import PymupdfDataset
-            from magic_pdf.model.doc_analyze_by_custom_model import doc_analyze
+            # Execute python script
+            cmd = [sys.executable, "-c", script]
+            # Inherit environment
+            env = os.environ.copy()
+            # Set unbuffered output
+            env["PYTHONUNBUFFERED"] = "1"
             
-            # Setup readers and parse document
-            pdf_name = os.path.basename(pdf_path)
-            pdf_dir = os.path.dirname(pdf_path)
-            reader = FileBasedDataReaderWriter(pdf_dir)
-            pdf_bytes = reader.read(pdf_name)
-            
-            # Initialize PymupdfDataset
-            ds = PymupdfDataset(pdf_bytes)
-            # Run layout analysis
-            # Note: doc_analyze is the core parsing function in mineru/magic_pdf
-            # It analyzes layout, tables, formulas, and OCR
-            pdf_info = doc_analyze(ds, ocr=True)
-            return pdf_info
+            process = subprocess.run(cmd, env=env)
+            if process.returncode == 0:
+                with open(temp_json_path, "r", encoding="utf-8") as f:
+                    pdf_info = json.load(f)
+                return pdf_info
+            else:
+                logger.error(f"MinerU subprocess failed (code {process.returncode})")
+                return []
         except Exception as e:
-            logger.error(f"Failed to run MinerU locally: {e}. Ensure mineru is installed with 'pip install mineru[all]'.")
+            logger.error(f"Failed to run MinerU subprocess: {e}")
             return []
+        finally:
+            if os.path.exists(temp_json_path):
+                try:
+                    os.remove(temp_json_path)
+                except Exception:
+                    pass
 
     def handle_document(
         self,
@@ -99,67 +157,142 @@ class MinerULayoutModel(DocLayoutModel):
         pdf_path = mupdf_doc.name
         pdf_info = []
 
-        if self.mineru_api_url:
-            pdf_info = self._call_mineru_api(pdf_path)
-        else:
-            pdf_info = self._run_mineru_locally(pdf_path)
+        # Slice PDF to contain only the pages being translated to avoid VLM processing on untranslated pages
+        import tempfile
+        pages_to_extract = []
+        for i in range(len(mupdf_doc)):
+            if translate_config.should_translate_page(i + 1):
+                pages_to_extract.append(i)
+
+        is_temp = False
+        pdf_path_to_use = pdf_path
+        if len(pages_to_extract) < len(mupdf_doc) and len(pages_to_extract) > 0:
+            try:
+                temp_pdf = pymupdf.open(pdf_path)
+                temp_pdf.select(pages_to_extract)
+                fd, temp_pdf_path = tempfile.mkstemp(suffix=".pdf")
+                os.close(fd)
+                temp_pdf.save(temp_pdf_path)
+                temp_pdf.close()
+                pdf_path_to_use = temp_pdf_path
+                is_temp = True
+            except Exception as e:
+                logger.error(f"Failed to slice PDF, using full document: {e}")
+                pdf_path_to_use = pdf_path
+                pages_to_extract = list(range(len(mupdf_doc)))
+
+        try:
+            if self.mineru_api_url:
+                pdf_info = self._call_mineru_api(pdf_path_to_use)
+            else:
+                pdf_info = self._run_mineru_locally(pdf_path_to_use)
+        finally:
+            if is_temp and os.path.exists(pdf_path_to_use):
+                try:
+                    os.remove(pdf_path_to_use)
+                except Exception:
+                    pass
 
         # Convert MinerU's output into YoloResults format for each page
-        # If pdf_info is empty, we fall back to an empty result so BabelDOC's fallback parser takes over.
         blocks_by_page = {}
-        for block in pdf_info:
-            page_idx = block.get("page_idx", 0)
-            if page_idx not in blocks_by_page:
-                blocks_by_page[page_idx] = []
-            blocks_by_page[page_idx].append(block)
+        for page_data in pdf_info:
+            sliced_page_idx = page_data.get("page_idx", 0)
+            # Map sliced index back to original index
+            if is_temp and sliced_page_idx < len(pages_to_extract):
+                page_idx = pages_to_extract[sliced_page_idx]
+            else:
+                page_idx = sliced_page_idx
+                
+            # The blocks of layout elements are in page_data["para_blocks"]
+            blocks_by_page[page_idx] = page_data.get("para_blocks", [])
 
         for page in pages:
             translate_config.raise_if_cancelled()
             page_num = page.page_number
             mineru_blocks = blocks_by_page.get(page_num, [])
 
-            boxes_data = []
-
             # Page size in points
             mupdf_page = mupdf_doc[page_num]
             page_width = mupdf_page.rect.width
             page_height = mupdf_page.rect.height
 
+            # Run native ONNX layout model locally on page image to get high-precision text paragraph boxes
+            pix = mupdf_page.get_pixmap()
+            image = np.frombuffer(pix.samples, np.uint8).reshape(
+                pix.height,
+                pix.width,
+                3,
+            )[:, :, ::-1]  # RGB format for the ONNX model
+
+            onnx_results = self.onnx_model.predict(image)
+            onnx_result = onnx_results[0]
+
+            final_boxes = []
+
+            # 1. Add all high-fidelity non-text elements from MinerU
+            mineru_non_text = []
             for b in mineru_blocks:
-                bbox = b.get("bbox")  # normalized [x0, y0, x1, y1] on 0-1000 scale
+                bbox = b.get("bbox")
                 block_type = b.get("type", "text")
-                
                 if not bbox or len(bbox) != 4:
                     continue
+                cls_idx = MINERU_CLASS_MAP.get(block_type, 1)
 
-                cls_idx = MINERU_CLASS_MAP.get(block_type, 1) # default to text (1)
+                # Keep tables, figures, formulas from MinerU
+                if cls_idx >= 3:
+                    x0 = float(bbox[0])
+                    y0 = float(bbox[1])
+                    x1 = float(bbox[2])
+                    y1 = float(bbox[3])
+                    conf = b.get("score", 0.9)
+                    mineru_non_text.append([x0, y0, x1, y1, conf, cls_idx])
+                    final_boxes.append([x0, y0, x1, y1, conf, cls_idx])
 
-                # Convert normalized coords [0, 1000] back to page points
-                x0 = bbox[0] * page_width / 1000.0
-                y0 = bbox[1] * page_height / 1000.0
-                x1 = bbox[2] * page_width / 1000.0
-                y1 = bbox[3] * page_height / 1000.0
+            # 2. Add text elements from native ONNX model, filtering out heavy overlaps with MinerU non-text blocks
+            for box in onnx_result.boxes:
+                x0, y0, x1, y1 = box.xyxy
+                conf = box.conf
+                cls = int(box.cls)
 
-                # YoloBox format expects [x0, y0, x1, y1, confidence, class]
-                conf = b.get("score", 0.9)
-                boxes_data.append([x0, y0, x1, y1, conf, cls_idx])
+                if cls in (0, 1, 2, 10):
+                    # Scale coordinates from image pixels to PDF page points
+                    pdf_x0 = float(x0 * page_width / pix.width)
+                    pdf_y0 = float(y0 * page_height / pix.height)
+                    pdf_x1 = float(x1 * page_width / pix.width)
+                    pdf_y1 = float(y1 * page_height / pix.height)
+
+                    # Map contact class (10) to plain text (1)
+                    if cls == 10:
+                        cls = 1
+
+                    # Check overlap ratio with MinerU non-text blocks
+                    overlaps = False
+                    for m_box in mineru_non_text:
+                        mx0, my0, mx1, my1 = m_box[:4]
+                        int_x0 = max(pdf_x0, mx0)
+                        int_y0 = max(pdf_y0, my0)
+                        int_x1 = min(pdf_x1, mx1)
+                        int_y1 = min(pdf_y1, my1)
+
+                        if int_x1 > int_x0 and int_y1 > int_y0:
+                            int_area = (int_x1 - int_x0) * (int_y1 - int_y0)
+                            onnx_area = (pdf_x1 - pdf_x0) * (pdf_y1 - pdf_y0)
+                            if onnx_area > 0 and (int_area / onnx_area) > 0.4:
+                                overlaps = True
+                                break
+
+                    if not overlaps:
+                        final_boxes.append([pdf_x0, pdf_y0, pdf_x1, pdf_y1, conf, cls])
 
             # Convert to numpy array
-            if boxes_data:
-                np_boxes = np.array(boxes_data, dtype=np.float32)
+            if final_boxes:
+                np_boxes = np.array(final_boxes, dtype=np.float32)
             else:
                 np_boxes = np.empty((0, 6), dtype=np.float32)
 
             yolo_result = YoloResult(boxes_data=np_boxes, names=self._names)
 
             # Draw debug image if debug mode is active
-            pix = mupdf_page.get_pixmap()
-            image = np.frombuffer(pix.samples, np.uint8).reshape(
-                pix.height,
-                pix.width,
-                3,
-            )[:, :, ::-1]
-
             save_debug_image(image, yolo_result, page_num + 1)
 
             yield page, yolo_result
