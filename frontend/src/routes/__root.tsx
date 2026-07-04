@@ -17,16 +17,16 @@ function NotFoundComponent() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-gradient">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">Không tìm thấy trang</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
+          Trang bạn tìm không tồn tại hoặc đã bị chuyển đi.
         </p>
         <div className="mt-6">
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-full bg-gradient-accent px-5 py-2.5 text-sm font-medium text-white shadow-glow transition-transform hover:scale-105"
           >
-            Go home
+            Về trang chủ
           </Link>
         </div>
       </div>
@@ -45,10 +45,10 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
+          Trang này chưa tải được
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          Có lỗi xảy ra. Bạn có thể thử tải lại hoặc quay về trang chủ.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
@@ -58,13 +58,13 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
             }}
             className="inline-flex items-center justify-center rounded-full bg-gradient-accent px-5 py-2.5 text-sm font-medium text-white"
           >
-            Try again
+            Thử lại
           </button>
           <a
             href="/"
             className="inline-flex items-center justify-center rounded-full border border-border bg-background px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
           >
-            Go home
+            Về trang chủ
           </a>
         </div>
       </div>
@@ -77,15 +77,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "TranslateDocs — Translate Any Document. Keep Every Detail." },
-      { name: "description", content: "AI-powered document translation with perfect layout preservation. PDF, DOCX, PPTX, XLSX, EPUB, HTML, Markdown." },
+      { title: "TranslateDocs — Dịch mọi tài liệu. Giữ trọn từng chi tiết." },
+      { name: "description", content: "Dịch tài liệu bằng AI, giữ nguyên bố cục gốc. PDF, DOCX, PPTX, XLSX, EPUB, HTML, Markdown." },
       { name: "author", content: "TranslateDocs" },
-      { property: "og:title", content: "TranslateDocs — Translate Any Document. Keep Every Detail." },
-      { property: "og:description", content: "AI-powered document translation with perfect layout preservation." },
+      { property: "og:title", content: "TranslateDocs — Dịch mọi tài liệu. Giữ trọn từng chi tiết." },
+      { property: "og:description", content: "Dịch tài liệu bằng AI, giữ nguyên bố cục gốc." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
+      { rel: "icon", type: "image/x-icon", href: "/favicon.ico" },
+      { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png" },
+      { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png" },
       { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },

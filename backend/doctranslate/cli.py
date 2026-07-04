@@ -237,16 +237,21 @@ def run_web_server(args):
     if not frontend_dist.exists():
         frontend_dist = frontend_dir / "dist" / "client"
     
-    # Check if we need to build
-    if not frontend_dist.exists() or args.force_build:
+    # Check if we need to build. Checking for index.html specifically (not
+    # just directory existence) catches a stale/incomplete build -- e.g. one
+    # left over from a build that failed partway through.
+    if not (frontend_dist / "index.html").exists() or args.force_build:
         logger.info("Frontend static assets not found. Building Lovable React application...")
         import subprocess
-        # Check if bun is installed and build
+        import shutil
+        # Prefer bun (what this template was set up for) but fall back to
+        # npm, since bun isn't installed on every machine.
+        package_manager = "bun" if shutil.which("bun") else "npm"
         try:
-            subprocess.run(["bun", "run", "build"], cwd=str(frontend_dir), check=True, shell=True)
+            subprocess.run([package_manager, "run", "build"], cwd=str(frontend_dir), check=True, shell=True)
             logger.info("Frontend React app compiled successfully!")
         except Exception as e:
-            logger.error(f"Failed to build React frontend: {e}")
+            logger.error(f"Failed to build React frontend with {package_manager}: {e}")
             logger.warning("Starting API endpoints only.")
 
     import uvicorn

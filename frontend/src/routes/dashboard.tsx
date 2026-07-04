@@ -9,31 +9,32 @@ import {
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
     meta: [
-      { title: "Dashboard — TranslateDocs" },
-      { name: "description", content: "Translate documents with perfect layout preservation." },
+      { title: "Bảng điều khiển — TranslateDocs" },
+      { name: "description", content: "Dịch tài liệu, giữ nguyên bố cục gốc." },
     ],
   }),
   component: Dashboard,
 });
 
 const navItems = [
-  { icon: LayoutDashboard, label: "Dashboard", active: true },
-  { icon: Languages, label: "Translate" },
-  { icon: History, label: "History" },
-  { icon: BookMarked, label: "Glossary" },
-  { icon: Code2, label: "API" },
-  { icon: Settings, label: "Settings" },
+  { id: "Dashboard", icon: LayoutDashboard, label: "Bảng điều khiển" },
+  { id: "Translate", icon: Languages, label: "Dịch" },
+  { id: "History", icon: History, label: "Lịch sử" },
+  { id: "Glossary", icon: BookMarked, label: "Thuật ngữ" },
+  { id: "API", icon: Code2, label: "API" },
+  { id: "Settings", icon: Settings, label: "Cài đặt" },
 ];
 
 const recents = [
-  { name: "Q3-Financial-Report.pdf", lang: "EN → ES", time: "2m ago", status: "done", size: "2.4 MB" },
-  { name: "Product-Spec.docx", lang: "EN → JA", time: "1h ago", status: "done", size: "840 KB" },
-  { name: "Pitch-Deck.pptx", lang: "EN → DE", time: "3h ago", status: "done", size: "12.6 MB" },
-  { name: "User-Manual.pdf", lang: "EN → FR", time: "Yesterday", status: "done", size: "5.1 MB" },
+  { name: "Q3-Financial-Report.pdf", lang: "EN → ES", time: "2 phút trước", status: "done", size: "2.4 MB" },
+  { name: "Product-Spec.docx", lang: "EN → JA", time: "1 giờ trước", status: "done", size: "840 KB" },
+  { name: "Pitch-Deck.pptx", lang: "EN → DE", time: "3 giờ trước", status: "done", size: "12.6 MB" },
+  { name: "User-Manual.pdf", lang: "EN → FR", time: "Hôm qua", status: "done", size: "5.1 MB" },
 ];
 
 function Dashboard() {
   const [activeTab, setActiveTab] = useState("Dashboard");
+  const activeLabel = navItems.find((n) => n.id === activeTab)?.label ?? activeTab;
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
@@ -50,30 +51,20 @@ function Dashboard() {
         <nav className="flex-1 space-y-1 px-3">
           {navItems.map((n) => (
             <button
-              key={n.label}
-              onClick={() => setActiveTab(n.label)}
+              key={n.id}
+              onClick={() => setActiveTab(n.id)}
               className={`group flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${
-                activeTab === n.label
+                activeTab === n.id
                   ? "bg-white/[0.06] text-foreground"
                   : "text-muted-foreground hover:bg-white/[0.03] hover:text-foreground"
               }`}
             >
               <n.icon className="h-4 w-4" />
               <span>{n.label}</span>
-              {activeTab === n.label && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-gradient-accent" />}
+              {activeTab === n.id && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-gradient-accent" />}
             </button>
           ))}
         </nav>
-        <div className="m-3 rounded-2xl border border-border bg-[#0c0c0e] p-4">
-          <div className="text-xs font-medium">Pro plan</div>
-          <div className="mt-1 text-[11px] text-muted-foreground">1,240 / 2,000 pages</div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/5">
-            <div className="h-full w-[62%] rounded-full bg-gradient-accent" />
-          </div>
-          <button className="mt-3 w-full rounded-md bg-white/5 py-1.5 text-xs font-medium transition hover:bg-white/10">
-            Upgrade
-          </button>
-        </div>
       </aside>
 
       {/* Main */}
@@ -81,15 +72,15 @@ function Dashboard() {
         {/* Top bar */}
         <header className="flex h-16 items-center justify-between gap-4 border-b border-border px-6">
           <div className="flex items-center gap-2 text-sm">
-            <Link to="/" className="text-muted-foreground transition hover:text-foreground">Home</Link>
+            <Link to="/" className="text-muted-foreground transition hover:text-foreground">Trang chủ</Link>
             <span className="text-muted-foreground/40">/</span>
-            <span className="font-medium">{activeTab}</span>
+            <span className="font-medium">{activeLabel}</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="hidden items-center gap-2 rounded-full border border-border bg-white/[0.03] px-3 py-1.5 text-sm sm:flex">
               <Search className="h-3.5 w-3.5 text-muted-foreground" />
               <input
-                placeholder="Search documents…"
+                placeholder="Tìm tài liệu…"
                 className="w-56 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
               />
               <kbd className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground">⌘K</kbd>
@@ -97,9 +88,6 @@ function Dashboard() {
             <button className="grid h-9 w-9 place-items-center rounded-full border border-border bg-white/[0.03] transition hover:bg-white/[0.06]">
               <Bell className="h-4 w-4" />
             </button>
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-gradient-accent text-xs font-semibold text-white">
-              JM
-            </div>
           </div>
         </header>
 
@@ -109,12 +97,12 @@ function Dashboard() {
               {/* Header */}
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
                 <div className="min-w-0">
-                  <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">Good morning, Jamie</h1>
-                  <p className="mt-1 text-sm text-muted-foreground">Drop a document to translate, or pick up where you left off.</p>
+                  <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">Chào mừng trở lại</h1>
+                  <p className="mt-1 text-sm text-muted-foreground">Kéo thả tài liệu vào để dịch, hoặc tiếp tục công việc dở dang.</p>
                 </div>
                 <div className="flex shrink-0 gap-2 text-xs">
-                  <Stat label="Translated" value="38" delta="+12" />
-                  <Stat label="Pages" value="1,240" delta="+182" />
+                  <Stat label="Đã dịch" value="38" delta="+12" />
+                  <Stat label="Số trang" value="1.240" delta="+182" />
                 </div>
               </div>
 
@@ -160,7 +148,7 @@ function SettingsTab() {
         setLoading(false);
       })
       .catch((err) => {
-        toast.error("Failed to load settings");
+        toast.error("Không tải được cài đặt");
         setLoading(false);
       });
   }, []);
@@ -174,19 +162,19 @@ function SettingsTab() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
       });
-      if (!res.ok) throw new Error("Failed to save settings");
+      if (!res.ok) throw new Error("Không lưu được cài đặt");
       const data = await res.json();
       setSettings(data.settings);
-      toast.success("Settings saved successfully!");
+      toast.success("Đã lưu cài đặt!");
     } catch (err: any) {
-      toast.error(err.message || "Failed to save settings");
+      toast.error(err.message || "Không lưu được cài đặt");
     } finally {
       setSaving(false);
     }
   };
 
   if (loading) {
-    return <div className="text-center py-10 text-muted-foreground text-sm">Loading settings…</div>;
+    return <div className="text-center py-10 text-muted-foreground text-sm">Đang tải cài đặt…</div>;
   }
 
   return (
@@ -195,20 +183,20 @@ function SettingsTab() {
       animate={{ opacity: 1, y: 0 }}
       className="glass shadow-card max-w-2xl rounded-3xl p-6 sm:p-8"
     >
-      <h2 className="text-xl font-semibold mb-6">Settings</h2>
+      <h2 className="text-xl font-semibold mb-6">Cài đặt</h2>
       <form onSubmit={handleSave} className="space-y-6">
-        
+
         {/* Cloud Modal settings */}
         <div className="space-y-4 rounded-2xl border border-white/5 bg-[#0c0c0e]/30 p-5">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-sm font-semibold">Translate via Modal Cloud GPU</div>
-              <div className="text-xs text-muted-foreground mt-0.5">Use remote serverless GPUs for ultra-fast translations.</div>
+              <div className="text-sm font-semibold">Dịch qua Modal Cloud GPU</div>
+              <div className="text-xs text-muted-foreground mt-0.5">Dùng GPU serverless từ xa để dịch nhanh hơn.</div>
             </div>
             <label className="relative inline-flex cursor-pointer items-center">
-              <input 
-                type="checkbox" 
-                checked={settings.use_cloud} 
+              <input
+                type="checkbox"
+                checked={settings.use_cloud}
                 onChange={(e) => setSettings({ ...settings, use_cloud: e.target.checked })}
                 className="peer sr-only"
               />
@@ -219,13 +207,13 @@ function SettingsTab() {
           {settings.use_cloud && (
             <div className="space-y-4 pt-3 border-t border-white/5">
               <div className="text-[11px] text-muted-foreground/80">
-                Deploy the GPU-only service once (<code>modal deploy backend/doctranslate/modal_runner.py</code>),
-                then paste the two endpoint URLs it prints below. Only the vLLM/MinerU GPU calls run on Modal --
-                PDF parsing and rendering stay on this machine, so you're only billed for actual GPU time.
+                Deploy dịch vụ GPU-only một lần (<code>modal deploy backend/doctranslate/modal_runner.py</code>),
+                sau đó dán 2 URL endpoint mà nó in ra bên dưới. Chỉ các lệnh gọi GPU vLLM/MinerU chạy trên Modal --
+                phần parse và render PDF vẫn chạy trên máy này, nên chỉ tính phí cho thời gian GPU thực tế.
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">vLLM Endpoint URL</label>
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">URL Endpoint vLLM</label>
                   <input
                     type="text"
                     placeholder="https://...--vllm-endpoint.modal.run/v1"
@@ -235,7 +223,7 @@ function SettingsTab() {
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">MinerU Endpoint URL</label>
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">URL Endpoint MinerU</label>
                   <input
                     type="text"
                     placeholder="https://...--mineru-endpoint.modal.run/parse"
@@ -251,14 +239,14 @@ function SettingsTab() {
                   <label className="text-[10px] uppercase tracking-wider text-muted-foreground">GPU Auth Token</label>
                   <input
                     type="password"
-                    placeholder={settings.modal_gpu_token ? "••••••••••••" : "matches GPU_AUTH_TOKEN secret"}
+                    placeholder={settings.modal_gpu_token ? "••••••••••••" : "khớp với secret GPU_AUTH_TOKEN"}
                     value={settings.modal_gpu_token}
                     onChange={(e) => setSettings({ ...settings, modal_gpu_token: e.target.value })}
                     className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Cloud LLM Model</label>
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Model LLM trên Cloud</label>
                   <input
                     type="text"
                     placeholder="Qwen/Qwen3.6-35B-A3B"
@@ -274,11 +262,11 @@ function SettingsTab() {
 
         {/* Local settings */}
         <div className="space-y-4 rounded-2xl border border-white/5 bg-[#0c0c0e]/30 p-5">
-          <div className="text-sm font-semibold">Local Translation Settings (Ollama)</div>
+          <div className="text-sm font-semibold">Cài đặt dịch cục bộ (Ollama)</div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ollama Model</label>
-              <input 
+              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Model Ollama</label>
+              <input
                 type="text"
                 value={settings.ollama_model}
                 onChange={(e) => setSettings({ ...settings, ollama_model: e.target.value })}
@@ -286,8 +274,8 @@ function SettingsTab() {
               />
             </div>
             <div>
-              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ollama API URL</label>
-              <input 
+              <label className="text-[10px] uppercase tracking-wider text-muted-foreground">URL API Ollama</label>
+              <input
                 type="text"
                 value={settings.ollama_url}
                 onChange={(e) => setSettings({ ...settings, ollama_url: e.target.value })}
@@ -296,20 +284,20 @@ function SettingsTab() {
             </div>
           </div>
           <div>
-            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Local API Key (Optional)</label>
-            <input 
+            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">API Key cục bộ (không bắt buộc)</label>
+            <input
               type="password"
-              placeholder="Leave empty or enter API key"
+              placeholder="Để trống hoặc nhập API key"
               value={settings.api_key}
               onChange={(e) => setSettings({ ...settings, api_key: e.target.value })}
               className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
             />
           </div>
           <div>
-            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">MinerU API URL / PDF Parsing WebUI</label>
+            <label className="text-[10px] uppercase tracking-wider text-muted-foreground">URL API MinerU / WebUI phân tích PDF</label>
             <input
               type="text"
-              placeholder="e.g. http://localhost:8000/api/v1/parse"
+              placeholder="vd: http://localhost:8000/api/v1/parse"
               value={settings.mineru_api}
               onChange={(e) => setSettings({ ...settings, mineru_api: e.target.value })}
               className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
@@ -317,8 +305,8 @@ function SettingsTab() {
           </div>
           <div className="flex items-center justify-between pt-1">
             <div>
-              <div className="text-xs font-medium">Disable thinking mode</div>
-              <div className="text-[10px] text-muted-foreground mt-0.5">For reasoning-capable local models (e.g. Gemma 4) -- skips the &lt;think&gt; block for faster translation. No effect on other models.</div>
+              <div className="text-xs font-medium">Tắt chế độ suy luận (thinking)</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">Với các model cục bộ có khả năng suy luận (vd: Gemma 4) -- bỏ qua khối &lt;think&gt; để dịch nhanh hơn. Không ảnh hưởng model khác.</div>
             </div>
             <label className="relative inline-flex cursor-pointer items-center shrink-0 ml-4">
               <input
@@ -332,12 +320,12 @@ function SettingsTab() {
           </div>
         </div>
 
-        <button 
+        <button
           type="submit"
           disabled={saving}
           className="w-full rounded-full bg-gradient-accent py-2.5 text-xs font-semibold text-white shadow-glow transition hover:scale-[1.01] disabled:opacity-50"
         >
-          {saving ? "Saving Settings…" : "Save Settings"}
+          {saving ? "Đang lưu…" : "Lưu cài đặt"}
         </button>
       </form>
     </motion.div>
@@ -382,7 +370,7 @@ function UploadCard() {
 
   const handleUpload = async () => {
     if (!file) {
-      toast.error("Please select a document first.");
+      toast.error("Vui lòng chọn tài liệu trước.");
       return;
     }
 
@@ -402,7 +390,7 @@ function UploadCard() {
       });
 
       if (!response.ok) {
-        throw new Error(await response.text() || "Failed to start translation");
+        throw new Error(await response.text() || "Không thể bắt đầu dịch");
       }
 
       const data = await response.json();
@@ -410,15 +398,15 @@ function UploadCard() {
       setTaskId(newTaskId);
       setStage("parsing");
       setProgress(20);
-      toast.success("Document uploaded. Parsing layout...");
+      toast.success("Đã tải tài liệu lên. Đang phân tích bố cục...");
 
       // Start status polling
       startPolling(newTaskId);
     } catch (err: any) {
       console.error("Upload error", err);
       setStage("error");
-      setErrorMessage(err.message || "Failed to upload file");
-      toast.error(err.message || "Failed to upload file");
+      setErrorMessage(err.message || "Không tải được file lên");
+      toast.error(err.message || "Không tải được file lên");
     }
   };
 
@@ -426,10 +414,10 @@ function UploadCard() {
     const interval = setInterval(async () => {
       try {
         const res = await fetch(`/api/tasks/${tid}`);
-        if (!res.ok) throw new Error("Failed to fetch task status");
+        if (!res.ok) throw new Error("Không lấy được trạng thái tác vụ");
 
         const data = await res.json();
-        
+
         if (data.status === "processing") {
           setStage(data.stage);
           setProgress(data.progress);
@@ -437,18 +425,18 @@ function UploadCard() {
           setStage("done");
           setProgress(100);
           setOutputFiles(data.output_files || {});
-          toast.success("Translation finished!");
+          toast.success("Dịch xong!");
           clearInterval(interval);
         } else if (data.status === "error") {
           setStage("error");
-          setErrorMessage(data.error || "An error occurred during translation");
-          toast.error(data.error || "Translation failed");
+          setErrorMessage(data.error || "Có lỗi xảy ra khi dịch");
+          toast.error(data.error || "Dịch thất bại");
           clearInterval(interval);
         }
       } catch (err: any) {
         console.error("Polling error", err);
         setStage("error");
-        setErrorMessage("Connection to translator lost.");
+        setErrorMessage("Mất kết nối tới bộ dịch.");
         clearInterval(interval);
       }
     }, 1500);
@@ -481,18 +469,18 @@ function UploadCard() {
     >
       <div className="absolute -top-20 left-1/2 -z-10 h-40 w-[600px] -translate-x-1/2 rounded-full bg-gradient-accent opacity-20 blur-[100px]" />
       <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-        
+
         {/* Left Side: Upload zone or configuration */}
         {stage === "idle" && !file ? (
-          <div 
+          <div
             onClick={() => fileInputRef.current?.click()}
             className="relative flex min-h-[240px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-white/10 bg-white/[0.015] p-8 transition hover:border-white/20 hover:bg-white/[0.03]"
           >
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              onChange={handleFileChange} 
-              className="hidden" 
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileChange}
+              className="hidden"
               accept=".pdf,.docx,.pptx,.epub,.html,.htm"
             />
             <motion.div
@@ -502,8 +490,8 @@ function UploadCard() {
             >
               <Upload className="h-6 w-6 text-white" />
             </motion.div>
-            <p className="text-base font-medium">Drop your document here</p>
-            <p className="mt-1 text-xs text-muted-foreground text-center">or click to browse — PDF, DOCX, PPTX, EPUB, HTML</p>
+            <p className="text-base font-medium">Kéo thả tài liệu vào đây</p>
+            <p className="mt-1 text-xs text-muted-foreground text-center">hoặc nhấn để chọn — PDF, DOCX, PPTX, EPUB, HTML</p>
           </div>
         ) : (
           /* File info & options when file selected but not translating */
@@ -520,7 +508,7 @@ function UploadCard() {
               </div>
               {stage === "idle" && (
                 <button onClick={handleReset} className="text-xs text-muted-foreground hover:text-foreground">
-                  Remove
+                  Xóa
                 </button>
               )}
             </div>
@@ -529,67 +517,67 @@ function UploadCard() {
             {stage === "idle" && (
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Source</label>
-                  <select 
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ngôn ngữ gốc</label>
+                  <select
                     value={langIn}
                     onChange={(e) => setLangIn(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-2 py-1.5 text-xs text-foreground outline-none"
                   >
-                    <option value="en">English</option>
-                    <option value="zh">Chinese</option>
-                    <option value="es">Spanish</option>
-                    <option value="ja">Japanese</option>
-                    <option value="ko">Korean</option>
-                    <option value="fr">French</option>
-                    <option value="vi">Vietnamese</option>
+                    <option value="en">Tiếng Anh</option>
+                    <option value="zh">Tiếng Trung</option>
+                    <option value="es">Tiếng Tây Ban Nha</option>
+                    <option value="ja">Tiếng Nhật</option>
+                    <option value="ko">Tiếng Hàn</option>
+                    <option value="fr">Tiếng Pháp</option>
+                    <option value="vi">Tiếng Việt</option>
                   </select>
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Target</label>
-                  <select 
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ngôn ngữ đích</label>
+                  <select
                     value={langOut}
                     onChange={(e) => setLangOut(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-2 py-1.5 text-xs text-foreground outline-none"
                   >
-                    <option value="vi">Vietnamese</option>
-                    <option value="en">English</option>
-                    <option value="zh">Chinese</option>
-                    <option value="ja">Japanese</option>
-                    <option value="ko">Korean</option>
-                    <option value="es">Spanish</option>
+                    <option value="vi">Tiếng Việt</option>
+                    <option value="en">Tiếng Anh</option>
+                    <option value="zh">Tiếng Trung</option>
+                    <option value="ja">Tiếng Nhật</option>
+                    <option value="ko">Tiếng Hàn</option>
+                    <option value="es">Tiếng Tây Ban Nha</option>
                   </select>
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Layout Mode</label>
-                  <select 
+                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Kiểu bố cục</label>
+                  <select
                     value={mode}
                     onChange={(e) => setMode(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-2 py-1.5 text-xs text-foreground outline-none"
                   >
-                    <option value="both">Both (Mono & Dual)</option>
-                    <option value="mono">Monolingual Only</option>
-                    <option value="dual">Bilingual Only</option>
+                    <option value="both">Cả hai (đơn ngữ & song ngữ)</option>
+                    <option value="mono">Chỉ đơn ngữ</option>
+                    <option value="dual">Chỉ song ngữ</option>
                   </select>
                 </div>
               </div>
             )}
 
             {stage === "idle" && (
-              <button 
+              <button
                 onClick={handleUpload}
                 className="w-full rounded-full bg-gradient-accent py-2.5 text-xs font-semibold text-white shadow-glow transition hover:scale-[1.02]"
               >
-                Translate Document
+                Dịch tài liệu
               </button>
             )}
 
             {/* Error Message display */}
             {stage === "error" && (
               <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-xs">
-                <div className="font-semibold text-red-400">Translation Failed</div>
+                <div className="font-semibold text-red-400">Dịch thất bại</div>
                 <div className="mt-1 text-muted-foreground">{errorMessage}</div>
                 <button onClick={handleReset} className="mt-3 rounded-lg bg-white/5 px-3 py-1.5 hover:bg-white/10">
-                  Try Again
+                  Thử lại
                 </button>
               </div>
             )}
@@ -597,29 +585,29 @@ function UploadCard() {
             {/* Success Actions */}
             {stage === "done" && (
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-emerald-400">Translation Complete!</div>
+                <div className="text-xs font-semibold text-emerald-400">Dịch xong!</div>
                 <div className="grid grid-cols-2 gap-2">
                   {outputFiles.mono && (
-                    <a 
+                    <a
                       href={`/api/download/${taskId}/mono`}
                       download
                       className="flex items-center justify-center gap-1.5 rounded-lg bg-white/5 py-2 text-xs font-medium hover:bg-white/10"
                     >
-                      Download Mono
+                      Tải bản đơn ngữ
                     </a>
                   )}
                   {outputFiles.dual && (
-                    <a 
+                    <a
                       href={`/api/download/${taskId}/dual`}
                       download
                       className="flex items-center justify-center gap-1.5 rounded-lg bg-gradient-accent py-2 text-xs font-medium text-white hover:opacity-90"
                     >
-                      Download Dual
+                      Tải bản song ngữ
                     </a>
                   )}
                 </div>
                 <button onClick={handleReset} className="mt-2 w-full text-center text-xs text-muted-foreground hover:text-foreground">
-                  Translate another file
+                  Dịch file khác
                 </button>
               </div>
             )}
@@ -634,25 +622,25 @@ function UploadCard() {
                 <FileText className="h-4 w-4" />
               </div>
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium">{file ? file.name : "No file selected"}</div>
+                <div className="truncate text-sm font-medium">{file ? file.name : "Chưa chọn file"}</div>
                 <div className="text-[11px] text-muted-foreground">
-                  {file ? `${formatSize(file.size)} · ${langIn.toUpperCase()} → ${langOut.toUpperCase()}` : "Please upload a document to begin"}
+                  {file ? `${formatSize(file.size)} · ${langIn.toUpperCase()} → ${langOut.toUpperCase()}` : "Vui lòng tải tài liệu lên để bắt đầu"}
                 </div>
               </div>
             </div>
-            
+
             <div className="space-y-2.5">
-              <PipelineRow label="Upload" done={stage !== "idle" && stage !== "uploading"} active={stage === "uploading"} />
-              <PipelineRow label="AI parsing" active={stage === "parsing"} done={stage === "translating" || stage === "exporting" || stage === "done"} />
-              <PipelineRow label="Translation" active={stage === "translating"} done={stage === "exporting" || stage === "done"} />
-              <PipelineRow label="Export & Build" active={stage === "exporting"} done={stage === "done"} />
+              <PipelineRow label="Tải lên" done={stage !== "idle" && stage !== "uploading"} active={stage === "uploading"} />
+              <PipelineRow label="Phân tích AI" active={stage === "parsing"} done={stage === "translating" || stage === "exporting" || stage === "done"} />
+              <PipelineRow label="Dịch" active={stage === "translating"} done={stage === "exporting" || stage === "done"} />
+              <PipelineRow label="Xuất & đóng gói" active={stage === "exporting"} done={stage === "done"} />
             </div>
           </div>
-          
+
           <div className="mt-5">
             <div className="mb-1.5 flex items-center justify-between text-[11px]">
               <span className="text-muted-foreground">
-                {stage === "idle" && !file ? "Ready" : stage === "idle" ? "Pending start" : stage === "done" ? "Completed" : stage === "error" ? "Failed" : `Processing… ${Math.round(progress)}%`}
+                {stage === "idle" && !file ? "Sẵn sàng" : stage === "idle" ? "Chờ bắt đầu" : stage === "done" ? "Hoàn tất" : stage === "error" ? "Thất bại" : `Đang xử lý… ${Math.round(progress)}%`}
               </span>
               <span className="text-muted-foreground">
                 {stage === "done" ? "100%" : `${Math.round(progress)}%`}
@@ -698,8 +686,8 @@ function RecentDocs() {
       className="rounded-3xl border border-border bg-[#0c0c0e]/60"
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-4">
-        <div className="text-sm font-semibold">Recent documents</div>
-        <button className="text-xs text-muted-foreground transition hover:text-foreground">View all</button>
+        <div className="text-sm font-semibold">Tài liệu gần đây</div>
+        <button className="text-xs text-muted-foreground transition hover:text-foreground">Xem tất cả</button>
       </div>
       <ul className="divide-y divide-border">
         {recents.map((d) => (
@@ -719,7 +707,7 @@ function RecentDocs() {
             </div>
             <div className="hidden items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400 sm:flex">
               <Check className="h-3 w-3" strokeWidth={3} />
-              Done
+              Xong
             </div>
             <button className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:bg-white/5">
               <MoreHorizontal className="h-4 w-4" />
@@ -742,16 +730,16 @@ function PreviewPanel() {
       <div className="flex items-center justify-between border-b border-border px-5 py-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <ArrowLeftRight className="h-4 w-4 text-muted-foreground" />
-          Preview
+          Xem trước
         </div>
         <div className="flex gap-1 rounded-full bg-white/5 p-0.5 text-[10px]">
-          <button className="rounded-full bg-white/10 px-2.5 py-1 font-medium">Original</button>
-          <button className="rounded-full px-2.5 py-1 text-muted-foreground">Translated</button>
+          <button className="rounded-full bg-white/10 px-2.5 py-1 font-medium">Bản gốc</button>
+          <button className="rounded-full px-2.5 py-1 text-muted-foreground">Bản dịch</button>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-px bg-border">
         <MiniDoc lang="EN" />
-        <MiniDoc lang="ES" accent />
+        <MiniDoc lang="VI" accent />
       </div>
     </motion.div>
   );

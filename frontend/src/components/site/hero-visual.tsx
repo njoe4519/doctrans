@@ -3,10 +3,10 @@ import { FileText, Upload, Sparkles, CheckCircle2 } from "lucide-react";
 
 export function HeroVisual() {
   const steps = [
-    { icon: Upload, label: "Upload PDF", color: "from-violet-400 to-fuchsia-400" },
-    { icon: Sparkles, label: "AI Parsing", color: "from-indigo-400 to-violet-400" },
-    { icon: FileText, label: "Translation", color: "from-blue-400 to-indigo-400" },
-    { icon: CheckCircle2, label: "Perfect Output", color: "from-emerald-400 to-teal-400" },
+    { icon: Upload, label: "Tải PDF lên", color: "from-violet-400 to-fuchsia-400" },
+    { icon: Sparkles, label: "AI phân tích", color: "from-indigo-400 to-violet-400" },
+    { icon: FileText, label: "Dịch", color: "from-blue-400 to-indigo-400" },
+    { icon: CheckCircle2, label: "Kết quả hoàn chỉnh", color: "from-emerald-400 to-teal-400" },
   ];
 
   return (
@@ -45,8 +45,8 @@ export function HeroVisual() {
               >
                 <Upload className="h-7 w-7 text-white" />
               </motion.div>
-              <p className="text-lg font-medium">Drop your document here</p>
-              <p className="mt-1 text-sm text-muted-foreground">or click to browse — up to 200MB</p>
+              <p className="text-lg font-medium">Kéo thả tài liệu vào đây</p>
+              <p className="mt-1 text-sm text-muted-foreground">hoặc nhấn để chọn file</p>
               <div className="mt-6 flex flex-wrap justify-center gap-1.5">
                 {["PDF", "DOCX", "PPTX", "XLSX", "EPUB"].map((f) => (
                   <span key={f} className="rounded-md bg-white/5 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">

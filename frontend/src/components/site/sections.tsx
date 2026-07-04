@@ -7,19 +7,19 @@ import {
 import { useState } from "react";
 
 const features = [
-  { icon: LayoutTemplate, title: "Perfect Layout", desc: "Keep fonts, tables, images, columns and formatting pixel-identical to the source." },
-  { icon: Languages, title: "100+ Languages", desc: "Translate into and from over 100 languages with native fluency and tone." },
-  { icon: Brain, title: "AI Translation", desc: "Frontier LLMs tuned for documents — context-aware, glossary-aware, terminology-stable." },
-  { icon: Server, title: "Offline & Cloud", desc: "Run translations in the cloud or fully on-prem with our offline model bundle." },
-  { icon: Layers, title: "Batch Translation", desc: "Drop a folder. Translate hundreds of documents in parallel with one click." },
-  { icon: ShieldCheck, title: "Enterprise Security", desc: "SOC 2, end-to-end encryption, private inference, zero data retention by default." },
+  { icon: LayoutTemplate, title: "Bố cục nguyên vẹn", desc: "Giữ font chữ, bảng biểu, hình ảnh, cột và định dạng giống hệt bản gốc." },
+  { icon: Languages, title: "Hơn 100 ngôn ngữ", desc: "Dịch qua lại giữa hơn 100 ngôn ngữ, tự nhiên và đúng văn phong." },
+  { icon: Brain, title: "Dịch bằng AI", desc: "LLM hàng đầu tinh chỉnh riêng cho tài liệu — hiểu ngữ cảnh, theo thuật ngữ, nhất quán xuyên suốt." },
+  { icon: Server, title: "Cục bộ & Cloud", desc: "Chạy trên cloud hoặc hoàn toàn offline trên máy của bạn." },
+  { icon: Layers, title: "Dịch hàng loạt", desc: "Kéo cả thư mục vào. Dịch hàng trăm tài liệu song song chỉ với 1 lần bấm." },
+  { icon: ShieldCheck, title: "Bảo mật", desc: "Mã hóa đầu-cuối, chạy suy luận riêng tư, không lưu trữ dữ liệu." },
 ];
 
 export function FeatureGrid() {
   return (
     <section id="features" className="relative px-6 py-32">
       <div className="mx-auto max-w-6xl">
-        <SectionHeader eyebrow="Features" title="Everything you need to ship translations." subtitle="Built for teams that ship documents in every language, every day." />
+        <SectionHeader eyebrow="Tính năng" title="Mọi thứ bạn cần để dịch tài liệu." subtitle="Dành cho ai cần xử lý tài liệu đa ngôn ngữ mỗi ngày." />
         <div className="mt-16 grid grid-cols-1 gap-px overflow-hidden rounded-3xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
           {features.map((f, i) => (
             <motion.div
@@ -66,15 +66,15 @@ export function SectionHeader({ eyebrow, title, subtitle }: { eyebrow: string; t
 
 export function HowItWorks() {
   const steps = [
-    { n: "01", title: "Upload document", desc: "Drop a PDF, DOCX, PPTX, XLSX, EPUB, HTML or Markdown file." },
-    { n: "02", title: "AI understands layout", desc: "Our vision model maps every element — text, tables, figures, formulas." },
-    { n: "03", title: "Translate with advanced AI", desc: "Context-aware translation preserves tone, terminology and structure." },
-    { n: "04", title: "Export identical document", desc: "Download the translated file. Identical layout. Ready to ship." },
+    { n: "01", title: "Tải tài liệu lên", desc: "Kéo thả file PDF, DOCX, PPTX, XLSX, EPUB, HTML hoặc Markdown." },
+    { n: "02", title: "AI hiểu bố cục", desc: "Model thị giác nhận diện từng phần — chữ, bảng, hình, công thức." },
+    { n: "03", title: "Dịch bằng AI nâng cao", desc: "Dịch hiểu ngữ cảnh, giữ đúng văn phong, thuật ngữ và cấu trúc." },
+    { n: "04", title: "Xuất tài liệu y hệt", desc: "Tải file đã dịch về. Bố cục giữ nguyên. Dùng được ngay." },
   ];
   return (
     <section id="how" className="relative px-6 py-32">
       <div className="mx-auto max-w-6xl">
-        <SectionHeader eyebrow="How it works" title="From upload to perfect output in seconds." />
+        <SectionHeader eyebrow="Cách hoạt động" title="Từ tải lên đến kết quả hoàn chỉnh chỉ trong giây lát." />
         <div className="relative mt-20 grid gap-10 md:grid-cols-4">
           <div className="absolute left-0 right-0 top-7 hidden h-px bg-gradient-to-r from-transparent via-border to-transparent md:block" />
           {steps.map((s, i) => (
@@ -101,21 +101,21 @@ export function HowItWorks() {
 }
 
 const compareRows = [
-  { feature: "Perfect layout preservation", us: true, them: false },
-  { feature: "Tables with merged cells", us: true, them: false },
-  { feature: "Images & embedded charts", us: true, them: false },
-  { feature: "Math formulas (LaTeX)", us: true, them: false },
-  { feature: "Scanned PDFs (OCR)", us: true, them: "partial" as const },
-  { feature: "Multi-format (PDF, DOCX, PPTX…)", us: true, them: false },
-  { feature: "Batch processing", us: true, them: "partial" as const },
-  { feature: "On-prem / offline model", us: true, them: false },
+  { feature: "Giữ nguyên bố cục", us: true, them: false },
+  { feature: "Bảng có ô gộp", us: true, them: false },
+  { feature: "Hình ảnh & biểu đồ nhúng", us: true, them: false },
+  { feature: "Công thức toán (LaTeX)", us: true, them: false },
+  { feature: "PDF scan (OCR)", us: true, them: "một phần" as const },
+  { feature: "Đa định dạng (PDF, DOCX, PPTX…)", us: true, them: false },
+  { feature: "Xử lý hàng loạt", us: true, them: "một phần" as const },
+  { feature: "Chạy offline / trên máy riêng", us: true, them: false },
 ];
 
 export function Comparison() {
   return (
     <section className="relative px-6 py-32">
       <div className="mx-auto max-w-4xl">
-        <SectionHeader eyebrow="Comparison" title="TranslateDocs vs traditional translators." />
+        <SectionHeader eyebrow="So sánh" title="TranslateDocs so với công cụ dịch truyền thống." />
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -124,9 +124,9 @@ export function Comparison() {
           className="glass shadow-card mt-14 overflow-hidden rounded-3xl"
         >
           <div className="grid grid-cols-[1.4fr_1fr_1fr] border-b border-border px-6 py-5 text-sm">
-            <div className="text-muted-foreground">Feature</div>
+            <div className="text-muted-foreground">Tính năng</div>
             <div className="text-center font-semibold text-gradient-accent">TranslateDocs</div>
-            <div className="text-center font-medium text-muted-foreground">Traditional</div>
+            <div className="text-center font-medium text-muted-foreground">Truyền thống</div>
           </div>
           {compareRows.map((r, i) => (
             <div key={r.feature} className={`grid grid-cols-[1.4fr_1fr_1fr] px-6 py-4 text-sm ${i % 2 === 0 ? "bg-white/[0.01]" : ""}`}>
@@ -142,8 +142,8 @@ export function Comparison() {
                     <X className="h-3.5 w-3.5" strokeWidth={2.5} />
                   </div>
                 )}
-                {r.them === "partial" && (
-                  <div className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-muted-foreground">partial</div>
+                {r.them === "một phần" && (
+                  <div className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-muted-foreground">một phần</div>
                 )}
               </div>
             </div>
@@ -168,7 +168,7 @@ export function Formats() {
   return (
     <section className="relative px-6 py-32">
       <div className="mx-auto max-w-6xl">
-        <SectionHeader eyebrow="Formats" title="One platform. Every document type." />
+        <SectionHeader eyebrow="Định dạng" title="Một nền tảng. Mọi loại tài liệu." />
         <div className="mt-14 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
           {formats.map((f, i) => (
             <motion.div
@@ -197,7 +197,7 @@ export function DemoSlider() {
   return (
     <section className="relative px-6 py-32">
       <div className="mx-auto max-w-5xl">
-        <SectionHeader eyebrow="Live demo" title="Same layout. Different language." subtitle="Drag the slider to compare the original and translated document." />
+        <SectionHeader eyebrow="Xem trực tiếp" title="Cùng bố cục. Khác ngôn ngữ." subtitle="Kéo thanh trượt để so sánh bản gốc và bản dịch." />
         <motion.div
           initial={{ opacity: 0, y: 30 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -214,7 +214,7 @@ export function DemoSlider() {
           >
             <DocumentPreview lang="en" />
             <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 0 0 ${pos}%)` }}>
-              <DocumentPreview lang="es" />
+              <DocumentPreview lang="vi" />
             </div>
             <div className="absolute top-0 bottom-0 w-px bg-white/80 shadow-[0_0_20px_2px_rgba(255,255,255,0.5)]" style={{ left: `${pos}%` }}>
               <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 grid h-10 w-10 place-items-center rounded-full bg-white shadow-lg">
@@ -223,8 +223,8 @@ export function DemoSlider() {
                 </svg>
               </div>
             </div>
-            <div className="absolute left-4 top-4 rounded-full bg-zinc-900/80 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur">Original · EN</div>
-            <div className="absolute right-4 top-4 rounded-full bg-gradient-accent px-2.5 py-1 text-[10px] font-medium text-white">Translated · ES</div>
+            <div className="absolute left-4 top-4 rounded-full bg-zinc-900/80 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur">Bản gốc · EN</div>
+            <div className="absolute right-4 top-4 rounded-full bg-gradient-accent px-2.5 py-1 text-[10px] font-medium text-white">Bản dịch · VI</div>
           </div>
         </motion.div>
       </div>
@@ -232,7 +232,7 @@ export function DemoSlider() {
   );
 }
 
-function DocumentPreview({ lang }: { lang: "en" | "es" }) {
+function DocumentPreview({ lang }: { lang: "en" | "vi" }) {
   const t = lang === "en"
     ? {
         title: "Quarterly Business Review",
@@ -243,12 +243,12 @@ function DocumentPreview({ lang }: { lang: "en" | "es" }) {
         rows: [["Metric", "Q2", "Q3", "Δ"], ["Revenue", "$8.2M", "$11.6M", "+42%"], ["Customers", "1,240", "1,890", "+52%"], ["NPS", "62", "71", "+9"]],
       }
     : {
-        title: "Revisión Trimestral del Negocio",
-        sub: "Resultados financieros y hoja de ruta — T3 2026",
-        h: "Resumen Ejecutivo",
-        p: "Los ingresos crecieron un 42% interanual, impulsados por una fuerte adopción empresarial y la expansión al mercado europeo. Los márgenes operativos mejoraron 5 puntos frente al mismo período del año anterior.",
-        h2: "Métricas Clave",
-        rows: [["Métrica", "T2", "T3", "Δ"], ["Ingresos", "$8.2M", "$11.6M", "+42%"], ["Clientes", "1,240", "1,890", "+52%"], ["NPS", "62", "71", "+9"]],
+        title: "Báo Cáo Kinh Doanh Quý",
+        sub: "Điểm nổi bật tài chính và lộ trình sản phẩm — Q3 2026",
+        h: "Tóm Tắt Điều Hành",
+        p: "Doanh thu tăng 42% so với cùng kỳ năm trước, nhờ mức độ áp dụng mạnh từ doanh nghiệp và mở rộng sang thị trường châu Âu. Biên lợi nhuận hoạt động cải thiện 5 điểm so với cùng kỳ năm ngoái.",
+        h2: "Chỉ Số Chính",
+        rows: [["Chỉ số", "Q2", "Q3", "Δ"], ["Doanh thu", "$8.2M", "$11.6M", "+42%"], ["Khách hàng", "1.240", "1.890", "+52%"], ["NPS", "62", "71", "+9"]],
       };
   return (
     <div className="absolute inset-0 p-10 text-zinc-900">
@@ -276,92 +276,12 @@ function DocumentPreview({ lang }: { lang: "en" | "es" }) {
   );
 }
 
-const tiers = [
-  {
-    name: "Free", price: "$0", period: "forever",
-    desc: "For trying it out on a few documents.",
-    features: ["10 pages / month", "All formats supported", "Standard AI model", "Community support"],
-    cta: "Start free", highlight: false,
-  },
-  {
-    name: "Pro", price: "$24", period: "/ month",
-    desc: "For professionals and small teams.",
-    features: ["2,000 pages / month", "Advanced AI model", "Glossary & terminology", "Batch translation", "Priority processing", "Email support"],
-    cta: "Start Pro trial", highlight: true,
-  },
-  {
-    name: "Enterprise", price: "Custom", period: "",
-    desc: "For organizations with scale and compliance needs.",
-    features: ["Unlimited pages", "On-prem / offline model", "SSO & SCIM", "SOC 2 + DPA", "Dedicated support", "Custom integrations"],
-    cta: "Talk to sales", highlight: false,
-  },
-];
-
-export function Pricing() {
-  return (
-    <section id="pricing" className="relative px-6 py-32">
-      <div className="mx-auto max-w-6xl">
-        <SectionHeader eyebrow="Pricing" title="Simple, scalable pricing." subtitle="Start free. Upgrade when you need more." />
-        <div className="mt-16 grid gap-6 md:grid-cols-3">
-          {tiers.map((t, i) => (
-            <motion.div
-              key={t.name}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: i * 0.08, duration: 0.5 }}
-              className={`relative flex flex-col rounded-3xl border p-8 transition ${
-                t.highlight
-                  ? "border-transparent bg-[#0c0c0e] shadow-glow"
-                  : "border-border bg-[#0c0c0e]/60"
-              }`}
-            >
-              {t.highlight && (
-                <>
-                  <div className="absolute inset-0 -z-10 rounded-3xl bg-gradient-accent opacity-[0.18] blur-2xl" />
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-accent px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">
-                    Most popular
-                  </div>
-                </>
-              )}
-              <div className="text-sm font-medium text-muted-foreground">{t.name}</div>
-              <div className="mt-3 flex items-baseline gap-1">
-                <span className="text-5xl font-semibold tracking-tight text-gradient">{t.price}</span>
-                {t.period && <span className="text-sm text-muted-foreground">{t.period}</span>}
-              </div>
-              <p className="mt-3 text-sm text-muted-foreground">{t.desc}</p>
-              <div className="my-6 h-px bg-border" />
-              <ul className="flex-1 space-y-3">
-                {t.features.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" strokeWidth={2.5} />
-                    <span className="text-foreground/90">{f}</span>
-                  </li>
-                ))}
-              </ul>
-              <button
-                className={`mt-8 inline-flex items-center justify-center rounded-full px-5 py-2.5 text-sm font-medium transition-all hover:scale-[1.02] ${
-                  t.highlight
-                    ? "bg-gradient-accent text-white shadow-[0_4px_20px_-4px_oklch(0.62_0.24_295/0.6)]"
-                    : "bg-white/5 text-foreground hover:bg-white/10"
-                }`}
-              >
-                {t.cta}
-              </button>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 const faqs = [
-  { q: "How accurate are the translations?", a: "We use frontier LLMs fine-tuned on multilingual document corpora. For most language pairs, accuracy exceeds professional human baselines on benchmark tasks like FLORES." },
-  { q: "Will my document's layout really stay identical?", a: "Yes. Our vision model maps every element — paragraphs, tables, images, footnotes — and rebuilds the document with native fonts, spacing and pagination preserved." },
-  { q: "Is my data secure?", a: "All uploads are encrypted in transit and at rest. We do not retain document content after translation by default. Enterprise plans include zero-retention, on-prem and offline deployment options." },
-  { q: "Can I translate scanned PDFs?", a: "Yes. We OCR scanned pages first, then translate, then reflow the layout to match the original document." },
-  { q: "Do you have an API?", a: "Yes. The same engine that powers the web app is available via REST and a typed TypeScript SDK." },
+  { q: "Bản dịch chính xác đến mức nào?", a: "Hệ thống dùng các LLM hàng đầu, tinh chỉnh trên kho ngữ liệu tài liệu đa ngôn ngữ. Với hầu hết cặp ngôn ngữ, độ chính xác vượt qua mức người dịch chuyên nghiệp trên các bài kiểm chuẩn như FLORES." },
+  { q: "Bố cục tài liệu có giữ nguyên thật không?", a: "Có. Model thị giác nhận diện từng phần — đoạn văn, bảng, hình ảnh, chú thích — rồi dựng lại tài liệu với font, khoảng cách và cách chia trang giữ nguyên." },
+  { q: "Dữ liệu của tôi có an toàn không?", a: "Mọi thứ chạy cục bộ trên máy bạn theo mặc định — tài liệu không rời khỏi máy trừ khi bạn tự cấu hình dùng API cloud." },
+  { q: "Có dịch được PDF dạng scan không?", a: "Có. Hệ thống OCR trang scan trước, dịch, rồi dàn lại bố cục khớp với tài liệu gốc." },
+  { q: "Hệ thống hỗ trợ định dạng nào?", a: "PDF, DOCX, PPTX, EPUB và HTML." },
 ];
 
 export function FAQ() {
@@ -369,7 +289,7 @@ export function FAQ() {
   return (
     <section id="faq" className="relative px-6 py-32">
       <div className="mx-auto max-w-3xl">
-        <SectionHeader eyebrow="FAQ" title="Frequently asked questions." />
+        <SectionHeader eyebrow="Hỏi đáp" title="Các câu hỏi thường gặp." />
         <div className="mt-14 space-y-3">
           {faqs.map((f, i) => (
             <motion.div
@@ -410,17 +330,14 @@ export function CTA() {
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent" />
         <div className="absolute -top-32 left-1/2 -z-10 h-64 w-[700px] -translate-x-1/2 rounded-full bg-gradient-accent opacity-30 blur-[120px]" />
         <h2 className="text-balance text-4xl font-semibold tracking-tight text-gradient sm:text-5xl">
-          Start translating today.
+          Bắt đầu dịch ngay hôm nay.
         </h2>
         <p className="mx-auto mt-4 max-w-md text-muted-foreground">
-          Free for your first 10 pages. No credit card required.
+          Chạy hoàn toàn trên máy của bạn, miễn phí.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           <a href="/dashboard" className="rounded-full bg-gradient-accent px-6 py-3 text-sm font-medium text-white shadow-[0_4px_20px_-4px_oklch(0.62_0.24_295/0.6)] transition-transform hover:scale-105">
-            Start Translating
-          </a>
-          <a href="#" className="rounded-full border border-border bg-white/[0.03] px-6 py-3 text-sm font-medium transition hover:bg-white/[0.06]">
-            Talk to sales
+            Bắt đầu dịch
           </a>
         </div>
       </div>

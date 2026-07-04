@@ -12,4 +12,16 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  vite: {
+    server: {
+      // The app calls the backend via relative /api/* paths (same-origin in
+      // production, where doctranslate's FastAPI process serves both). In
+      // `vite dev` there's no backend on this port, so proxy /api to the
+      // Python server -- run it on a different port than this dev server's
+      // default 8080, e.g. `doctranslate web --port 8000`.
+      proxy: {
+        "/api": "http://localhost:8000",
+      },
+    },
+  },
 });

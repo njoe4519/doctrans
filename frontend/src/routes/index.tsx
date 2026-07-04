@@ -2,15 +2,15 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import { SiteNav, SiteFooter } from "@/components/site/nav";
 import { HeroVisual } from "@/components/site/hero-visual";
-import { FeatureGrid, HowItWorks, Comparison, Formats, DemoSlider, Pricing, FAQ, CTA } from "@/components/site/sections";
+import { FeatureGrid, HowItWorks, Comparison, Formats, DemoSlider, FAQ, CTA } from "@/components/site/sections";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "TranslateDocs — Translate Any Document. Keep Every Detail." },
-      { name: "description", content: "AI-powered document translation with perfect layout preservation. PDF, DOCX, PPTX, XLSX, EPUB, HTML, Markdown." },
-      { property: "og:title", content: "TranslateDocs — Translate Any Document. Keep Every Detail." },
-      { property: "og:description", content: "AI-powered document translation with perfect layout preservation." },
+      { title: "TranslateDocs — Dịch mọi tài liệu. Giữ trọn từng chi tiết." },
+      { name: "description", content: "Dịch tài liệu bằng AI, giữ nguyên bố cục gốc. PDF, DOCX, PPTX, XLSX, EPUB, HTML, Markdown." },
+      { property: "og:title", content: "TranslateDocs — Dịch mọi tài liệu. Giữ trọn từng chi tiết." },
+      { property: "og:description", content: "Dịch tài liệu bằng AI, giữ nguyên bố cục gốc." },
     ],
   }),
   component: Landing,
@@ -42,19 +42,19 @@ function Landing() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
               </span>
-              Now with 100+ language pairs
+              Hỗ trợ hơn 100 cặp ngôn ngữ
               <span className="text-muted-foreground/50">·</span>
-              <Link to="/dashboard" className="font-medium text-foreground/90 hover:text-foreground">Try free →</Link>
+              <Link to="/dashboard" className="font-medium text-foreground/90 hover:text-foreground">Dùng ngay →</Link>
             </div>
 
             <h1 className="mt-8 text-balance text-5xl font-semibold leading-[1.05] tracking-tight sm:text-7xl">
-              <span className="text-gradient">Translate Any Document.</span>
+              <span className="text-gradient">Dịch mọi tài liệu.</span>
               <br />
-              <span className="text-gradient-accent">Keep Every Detail.</span>
+              <span className="text-gradient-accent">Giữ trọn từng chi tiết.</span>
             </h1>
 
             <p className="mx-auto mt-6 max-w-xl text-balance text-lg text-muted-foreground sm:text-xl">
-              AI-powered document translation with perfect layout preservation.
+              Dịch tài liệu bằng AI, giữ nguyên bố cục gốc như bản chính.
             </p>
 
             <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -76,7 +76,7 @@ function Landing() {
                 to="/dashboard"
                 className="group inline-flex items-center gap-2 rounded-full bg-gradient-accent px-6 py-3 text-[15px] font-medium text-white shadow-[0_8px_30px_-8px_oklch(0.62_0.24_295/0.8)] transition-all hover:scale-[1.03]"
               >
-                Start Translating
+                Bắt đầu dịch
                 <svg className="h-4 w-4 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -88,7 +88,7 @@ function Landing() {
                 <span className="grid h-5 w-5 place-items-center rounded-full bg-white/10">
                   <svg viewBox="0 0 24 24" className="h-2.5 w-2.5 fill-white ml-0.5"><path d="M8 5v14l11-7z" /></svg>
                 </span>
-                Watch Demo
+                Xem demo
               </a>
             </motion.div>
           </motion.div>
@@ -104,7 +104,6 @@ function Landing() {
       <Comparison />
       <Formats />
       <DemoSlider />
-      <Pricing />
       <FAQ />
       <CTA />
       <SiteFooter />

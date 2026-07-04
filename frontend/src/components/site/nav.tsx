@@ -20,18 +20,16 @@ export function SiteNav() {
           <span className="text-[15px] font-semibold tracking-tight">TranslateDocs</span>
         </Link>
         <div className="hidden items-center gap-7 md:flex">
-          <a href="#features" className="text-sm text-muted-foreground transition hover:text-foreground">Features</a>
-          <a href="#how" className="text-sm text-muted-foreground transition hover:text-foreground">How it works</a>
-          <a href="#pricing" className="text-sm text-muted-foreground transition hover:text-foreground">Pricing</a>
-          <a href="#faq" className="text-sm text-muted-foreground transition hover:text-foreground">FAQ</a>
+          <a href="#features" className="text-sm text-muted-foreground transition hover:text-foreground">Tính năng</a>
+          <a href="#how" className="text-sm text-muted-foreground transition hover:text-foreground">Cách hoạt động</a>
+          <a href="#faq" className="text-sm text-muted-foreground transition hover:text-foreground">Hỏi đáp</a>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/dashboard" className="hidden text-sm text-muted-foreground transition hover:text-foreground sm:inline">Sign in</Link>
           <Link
             to="/dashboard"
             className="group relative inline-flex items-center gap-1.5 overflow-hidden rounded-full bg-gradient-accent px-4 py-2 text-sm font-medium text-white shadow-[0_4px_20px_-4px_oklch(0.62_0.24_295/0.6)] transition-all hover:scale-[1.03]"
           >
-            <span>Get started</span>
+            <span>Bắt đầu</span>
             <svg className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -57,9 +55,8 @@ export function SiteFooter() {
         </div>
         <div className="flex items-center gap-5 text-sm text-muted-foreground">
           <a href="#" className="transition hover:text-foreground">GitHub</a>
-          <a href="#" className="transition hover:text-foreground">Discord</a>
-          <a href="#" className="transition hover:text-foreground">Contact</a>
-          <a href="#" className="transition hover:text-foreground">Privacy</a>
+          <a href="#" className="transition hover:text-foreground">Liên hệ</a>
+          <a href="#" className="transition hover:text-foreground">Quyền riêng tư</a>
         </div>
       </div>
     </footer>
