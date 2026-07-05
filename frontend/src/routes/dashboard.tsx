@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Languages, History, BookMarked, Code2, Settings,
-  Upload, FileText, Search, Bell, Check, Clock, ArrowLeftRight,
+  Upload, FileText, Search, Bell, Check, Clock, ArrowLeftRight, Sun, Moon,
 } from "lucide-react";
 
 export const Route = createFileRoute("/dashboard")({
@@ -53,6 +53,33 @@ function timeAgo(timestamp?: number) {
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} giờ trước`;
   if (diffSec < 172800) return "Hôm qua";
   return `${Math.floor(diffSec / 86400)} ngày trước`;
+}
+
+function ThemeToggle() {
+  const [isDark, setIsDark] = useState(true);
+
+  useEffect(() => {
+    setIsDark(document.documentElement.classList.contains("dark"));
+  }, []);
+
+  const toggle = () => {
+    const next = !isDark;
+    setIsDark(next);
+    document.documentElement.classList.toggle("dark", next);
+    try {
+      localStorage.setItem("theme", next ? "dark" : "light");
+    } catch {}
+  };
+
+  return (
+    <button
+      onClick={toggle}
+      aria-label="Đổi giao diện sáng/tối"
+      className="grid h-9 w-9 place-items-center rounded-full border border-border bg-secondary/60 transition hover:bg-secondary"
+    >
+      {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+    </button>
+  );
 }
 
 function Dashboard() {
@@ -113,8 +140,8 @@ function Dashboard() {
               onClick={() => setActiveTab(n.id)}
               className={`group flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${
                 activeTab === n.id
-                  ? "bg-white/[0.06] text-foreground"
-                  : "text-muted-foreground hover:bg-white/[0.03] hover:text-foreground"
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
               }`}
             >
               <n.icon className="h-4 w-4" />
@@ -135,15 +162,16 @@ function Dashboard() {
             <span className="font-medium">{activeLabel}</span>
           </div>
           <div className="flex items-center gap-2">
-            <div className="hidden items-center gap-2 rounded-full border border-border bg-white/[0.03] px-3 py-1.5 text-sm sm:flex">
+            <div className="hidden items-center gap-2 rounded-full border border-border bg-secondary/60 px-3 py-1.5 text-sm sm:flex">
               <Search className="h-3.5 w-3.5 text-muted-foreground" />
               <input
                 placeholder="Tìm tài liệu…"
                 className="w-56 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
               />
-              <kbd className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground">⌘K</kbd>
+              <kbd className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">⌘K</kbd>
             </div>
-            <button className="grid h-9 w-9 place-items-center rounded-full border border-border bg-white/[0.03] transition hover:bg-white/[0.06]">
+            <ThemeToggle />
+            <button className="grid h-9 w-9 place-items-center rounded-full border border-border bg-secondary/60 transition hover:bg-secondary">
               <Bell className="h-4 w-4" />
             </button>
           </div>
@@ -242,7 +270,7 @@ function SettingsTab({
       <form onSubmit={handleSave} className="space-y-6">
 
         {/* Cloud Modal settings */}
-        <div className="space-y-4 rounded-2xl border border-white/5 bg-[#0c0c0e]/30 p-5">
+        <div className="space-y-4 rounded-2xl border border-border bg-card p-5">
           <div className="flex items-center justify-between">
             <div>
               <div className="text-sm font-semibold">Dịch qua Modal Cloud GPU</div>
@@ -255,12 +283,12 @@ function SettingsTab({
                 onChange={(e) => setSettings({ ...settings, use_cloud: e.target.checked })}
                 className="peer sr-only"
               />
-              <div className="peer h-6 w-11 rounded-full bg-white/10 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-gradient-accent peer-checked:after:translate-x-full" />
+              <div className="peer h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-all after:content-[''] peer-checked:bg-gradient-accent peer-checked:after:translate-x-full" />
             </label>
           </div>
 
           {settings.use_cloud && (
-            <div className="space-y-4 pt-3 border-t border-white/5">
+            <div className="space-y-4 pt-3 border-t border-border">
               <div className="text-[11px] text-muted-foreground/80">
                 Deploy dịch vụ GPU-only một lần (<code>modal deploy backend/doctranslate/modal_runner.py</code>),
                 sau đó dán 2 URL endpoint mà nó in ra bên dưới. Chỉ các lệnh gọi GPU vLLM/MinerU chạy trên Modal --
@@ -274,7 +302,7 @@ function SettingsTab({
                     placeholder="https://...--vllm-endpoint.modal.run/v1"
                     value={settings.modal_vllm_url}
                     onChange={(e) => setSettings({ ...settings, modal_vllm_url: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
                   />
                 </div>
                 <div>
@@ -284,7 +312,7 @@ function SettingsTab({
                     placeholder="https://...--mineru-endpoint.modal.run/parse"
                     value={settings.modal_mineru_url}
                     onChange={(e) => setSettings({ ...settings, modal_mineru_url: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
                   />
                 </div>
               </div>
@@ -297,7 +325,7 @@ function SettingsTab({
                     placeholder={settings.modal_gpu_token ? "••••••••••••" : "khớp với secret GPU_AUTH_TOKEN"}
                     value={settings.modal_gpu_token}
                     onChange={(e) => setSettings({ ...settings, modal_gpu_token: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
                   />
                 </div>
                 <div>
@@ -307,7 +335,7 @@ function SettingsTab({
                     placeholder="Qwen/Qwen3.6-35B-A3B"
                     value={settings.cloud_model}
                     onChange={(e) => setSettings({ ...settings, cloud_model: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none placeholder:text-white/20"
+                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
                   />
                 </div>
               </div>
@@ -316,7 +344,7 @@ function SettingsTab({
         </div>
 
         {/* Local settings */}
-        <div className="space-y-4 rounded-2xl border border-white/5 bg-[#0c0c0e]/30 p-5">
+        <div className="space-y-4 rounded-2xl border border-border bg-card p-5">
           <div className="text-sm font-semibold">Cài đặt dịch cục bộ (Ollama)</div>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -325,7 +353,7 @@ function SettingsTab({
                 type="text"
                 value={settings.ollama_model}
                 onChange={(e) => setSettings({ ...settings, ollama_model: e.target.value })}
-                className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+                className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none"
               />
             </div>
             <div>
@@ -334,7 +362,7 @@ function SettingsTab({
                 type="text"
                 value={settings.ollama_url}
                 onChange={(e) => setSettings({ ...settings, ollama_url: e.target.value })}
-                className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+                className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none"
               />
             </div>
           </div>
@@ -345,7 +373,7 @@ function SettingsTab({
               placeholder="Để trống hoặc nhập API key"
               value={settings.api_key}
               onChange={(e) => setSettings({ ...settings, api_key: e.target.value })}
-              className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+              className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none"
             />
           </div>
           <div>
@@ -355,7 +383,7 @@ function SettingsTab({
               placeholder="vd: http://localhost:8000/api/v1/parse"
               value={settings.mineru_api}
               onChange={(e) => setSettings({ ...settings, mineru_api: e.target.value })}
-              className="mt-1.5 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-3 py-2 text-xs text-foreground outline-none"
+              className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none"
             />
           </div>
           <div className="flex items-center justify-between pt-1">
@@ -370,7 +398,7 @@ function SettingsTab({
                 onChange={(e) => setSettings({ ...settings, no_think: e.target.checked })}
                 className="peer sr-only"
               />
-              <div className="peer h-6 w-11 rounded-full bg-white/10 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-gradient-accent peer-checked:after:translate-x-full" />
+              <div className="peer h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-all after:content-[''] peer-checked:bg-gradient-accent peer-checked:after:translate-x-full" />
             </label>
           </div>
         </div>
@@ -389,7 +417,7 @@ function SettingsTab({
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="hidden rounded-xl border border-border bg-[#0c0c0e] px-4 py-2 sm:block">
+    <div className="hidden rounded-xl border border-border bg-card px-4 py-2 sm:block">
       <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
       <span className="text-lg font-semibold">{value}</span>
     </div>
@@ -520,7 +548,7 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
         {stage === "idle" && !file ? (
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="relative flex min-h-[240px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-white/10 bg-white/[0.015] p-8 transition hover:border-white/20 hover:bg-white/[0.03]"
+            className="relative flex min-h-[240px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-secondary/30 p-8 transition hover:border-ring/40 hover:bg-secondary/60"
           >
             <input
               type="file"
@@ -541,10 +569,10 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
           </div>
         ) : (
           /* File info & options when file selected but not translating */
-          <div className="flex flex-col justify-between space-y-6 rounded-2xl border border-white/5 bg-white/[0.01] p-6">
+          <div className="flex flex-col justify-between space-y-6 rounded-2xl border border-border bg-card/50 p-6">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.04]">
+                <div className="grid h-10 w-10 place-items-center rounded-xl bg-secondary">
                   <FileText className="h-5 w-5 text-muted-foreground" />
                 </div>
                 <div className="min-w-0">
@@ -567,7 +595,7 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
                   <select
                     value={langIn}
                     onChange={(e) => setLangIn(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-2 py-1.5 text-xs text-foreground outline-none"
+                    className="mt-1 w-full rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground outline-none"
                   >
                     <option value="en">Tiếng Anh</option>
                     <option value="zh">Tiếng Trung</option>
@@ -583,7 +611,7 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
                   <select
                     value={langOut}
                     onChange={(e) => setLangOut(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-2 py-1.5 text-xs text-foreground outline-none"
+                    className="mt-1 w-full rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground outline-none"
                   >
                     <option value="vi">Tiếng Việt</option>
                     <option value="en">Tiếng Anh</option>
@@ -598,7 +626,7 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
                   <select
                     value={mode}
                     onChange={(e) => setMode(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-border bg-[#0c0c0e]/80 px-2 py-1.5 text-xs text-foreground outline-none"
+                    className="mt-1 w-full rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground outline-none"
                   >
                     <option value="both">Cả hai (đơn ngữ & song ngữ)</option>
                     <option value="mono">Chỉ đơn ngữ</option>
@@ -620,9 +648,9 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
             {/* Error Message display */}
             {stage === "error" && (
               <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-xs">
-                <div className="font-semibold text-red-400">Dịch thất bại</div>
+                <div className="font-semibold text-red-600 dark:text-red-400">Dịch thất bại</div>
                 <div className="mt-1 text-muted-foreground">{errorMessage}</div>
-                <button onClick={handleReset} className="mt-3 rounded-lg bg-white/5 px-3 py-1.5 hover:bg-white/10">
+                <button onClick={handleReset} className="mt-3 rounded-lg bg-secondary px-3 py-1.5 hover:bg-muted">
                   Thử lại
                 </button>
               </div>
@@ -631,13 +659,13 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
             {/* Success Actions */}
             {stage === "done" && (
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-emerald-400">Dịch xong!</div>
+                <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Dịch xong!</div>
                 <div className="grid grid-cols-2 gap-2">
                   {outputFiles.mono && (
                     <a
                       href={`/api/download/${taskId}/mono`}
                       download
-                      className="flex items-center justify-center gap-1.5 rounded-lg bg-white/5 py-2 text-xs font-medium hover:bg-white/10"
+                      className="flex items-center justify-center gap-1.5 rounded-lg bg-secondary py-2 text-xs font-medium hover:bg-muted"
                     >
                       Tải bản đơn ngữ
                     </a>
@@ -664,7 +692,7 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
         <div className="flex flex-col justify-between">
           <div>
             <div className="mb-3 flex items-center gap-2">
-              <div className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.04]">
+              <div className="grid h-8 w-8 place-items-center rounded-lg bg-secondary">
                 <FileText className="h-4 w-4" />
               </div>
               <div className="min-w-0">
@@ -692,7 +720,7 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
                 {stage === "done" ? "100%" : `${Math.round(progress)}%`}
               </span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+            <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
               <motion.div
                 animate={{ width: `${progress}%` }}
                 transition={{ ease: "linear" }}
@@ -713,7 +741,7 @@ function PipelineRow({ label, active, done }: { label: string; active?: boolean;
     <div className="flex items-center gap-2.5 text-xs">
       <div
         className={`grid h-5 w-5 place-items-center rounded-full transition ${
-          done ? "bg-emerald-500/15 text-emerald-400" : active ? "bg-white/10 text-foreground" : "bg-white/5 text-muted-foreground"
+          done ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : active ? "bg-secondary text-foreground" : "bg-muted text-muted-foreground"
         }`}
       >
         {done ? <Check className="h-3 w-3" strokeWidth={3} /> : active ? <motion.div className="h-1.5 w-1.5 rounded-full bg-gradient-accent" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity }} /> : <Clock className="h-3 w-3" />}
@@ -729,7 +757,7 @@ function RecentDocs({ tasks }: { tasks: Task[] }) {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.1, duration: 0.5 }}
-      className="rounded-3xl border border-border bg-[#0c0c0e]/60"
+      className="rounded-3xl border border-border bg-card"
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-4">
         <div className="text-sm font-semibold">Tài liệu gần đây</div>
@@ -739,8 +767,8 @@ function RecentDocs({ tasks }: { tasks: Task[] }) {
       ) : (
         <ul className="divide-y divide-border">
           {tasks.map((d) => (
-            <li key={d.id} className="group flex items-center gap-3 px-5 py-3.5 transition hover:bg-white/[0.02]">
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-white/[0.04]">
+            <li key={d.id} className="group flex items-center gap-3 px-5 py-3.5 transition hover:bg-secondary/40">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-secondary">
                 <FileText className="h-4 w-4 text-muted-foreground" />
               </div>
               <div className="min-w-0 flex-1">
@@ -754,18 +782,18 @@ function RecentDocs({ tasks }: { tasks: Task[] }) {
                 </div>
               </div>
               {d.status === "done" && (
-                <div className="hidden items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400 sm:flex">
+                <div className="hidden items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 sm:flex">
                   <Check className="h-3 w-3" strokeWidth={3} />
                   Xong
                 </div>
               )}
               {d.status === "processing" && (
-                <div className="hidden items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:flex">
+                <div className="hidden items-center gap-1.5 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:flex">
                   Đang xử lý
                 </div>
               )}
               {d.status === "error" && (
-                <div className="hidden items-center gap-1.5 rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-400 sm:flex">
+                <div className="hidden items-center gap-1.5 rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-600 dark:text-red-400 sm:flex">
                   Lỗi
                 </div>
               )}
@@ -783,15 +811,15 @@ function PreviewPanel() {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.15, duration: 0.5 }}
-      className="overflow-hidden rounded-3xl border border-border bg-[#0c0c0e]/60"
+      className="overflow-hidden rounded-3xl border border-border bg-card"
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <ArrowLeftRight className="h-4 w-4 text-muted-foreground" />
           Xem trước
         </div>
-        <div className="flex gap-1 rounded-full bg-white/5 p-0.5 text-[10px]">
-          <button className="rounded-full bg-white/10 px-2.5 py-1 font-medium">Bản gốc</button>
+        <div className="flex gap-1 rounded-full bg-muted p-0.5 text-[10px]">
+          <button className="rounded-full bg-card px-2.5 py-1 font-medium shadow-sm">Bản gốc</button>
           <button className="rounded-full px-2.5 py-1 text-muted-foreground">Bản dịch</button>
         </div>
       </div>
@@ -805,24 +833,24 @@ function PreviewPanel() {
 
 function MiniDoc({ lang, accent }: { lang: string; accent?: boolean }) {
   return (
-    <div className="relative bg-[#0c0c0e] p-5">
-      <div className={`mb-3 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${accent ? "bg-gradient-accent text-white" : "bg-white/5 text-muted-foreground"}`}>
+    <div className="relative bg-card p-5">
+      <div className={`mb-3 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${accent ? "bg-gradient-accent text-white" : "bg-secondary text-muted-foreground"}`}>
         {lang}
       </div>
       <div className="space-y-2">
-        <div className="h-3 w-3/4 rounded bg-white/10" />
-        <div className="h-2 w-1/2 rounded bg-white/5" />
+        <div className="h-3 w-3/4 rounded bg-muted" />
+        <div className="h-2 w-1/2 rounded bg-muted" />
         <div className="mt-4 space-y-1.5">
-          <div className="h-2 rounded bg-white/5" />
-          <div className="h-2 rounded bg-white/5" />
-          <div className="h-2 w-5/6 rounded bg-white/5" />
+          <div className="h-2 rounded bg-muted" />
+          <div className="h-2 rounded bg-muted" />
+          <div className="h-2 w-5/6 rounded bg-muted" />
         </div>
-        <div className="mt-4 h-16 rounded-lg bg-white/[0.03]">
+        <div className="mt-4 h-16 rounded-lg bg-secondary">
           <div className="h-full w-full animate-shimmer rounded-lg" />
         </div>
         <div className="mt-2 space-y-1.5">
-          <div className="h-2 rounded bg-white/5" />
-          <div className="h-2 w-4/5 rounded bg-white/5" />
+          <div className="h-2 rounded bg-muted" />
+          <div className="h-2 w-4/5 rounded bg-muted" />
         </div>
       </div>
     </div>

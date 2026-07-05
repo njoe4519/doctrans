@@ -102,7 +102,9 @@ global_settings = {
     "modal_vllm_url": os.environ.get("MODAL_VLLM_URL", ""),
     "modal_mineru_url": os.environ.get("MODAL_MINERU_URL", ""),
     "modal_gpu_token": os.environ.get("MODAL_GPU_TOKEN", ""),
-    "use_cloud": bool(os.environ.get("MODAL_VLLM_URL")),
+    # Must be explicitly opted into via the Settings UI -- do not auto-enable
+    # just because MODAL_VLLM_URL happens to be configured in .env.
+    "use_cloud": False,
     "cloud_model": "Qwen/Qwen3.6-35B-A3B",
 }
 

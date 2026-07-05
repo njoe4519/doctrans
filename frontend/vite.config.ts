@@ -22,6 +22,10 @@ export default defineConfig({
       proxy: {
         "/api": "http://localhost:8000",
       },
+      // Vite blocks requests with an unrecognized Host header by default --
+      // needed so tunnels (ngrok, etc.) pointed at this dev server aren't
+      // rejected with "Blocked request. This host is not allowed."
+      allowedHosts: true,
     },
   },
 });
