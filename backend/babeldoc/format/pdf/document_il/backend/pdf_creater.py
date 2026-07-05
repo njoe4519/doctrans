@@ -119,10 +119,26 @@ class CharacterRenderUnit(RenderUnit):
             # Rotated passthrough char (arbitrary angle) -- redraw with its
             # original text matrix verbatim instead of the box-derived
             # horizontal/vertical placement below. See il_creater.on_lt_char.
+            #
+            # The captured matrix's a/b/c/d already carry the character's
+            # original font size baked into their magnitude (it's the raw
+            # text rendering matrix, not a pure rotation). `Tf {char_size}`
+            # below applies that same size again, so drawing a/b/c/d
+            # verbatim doubled the effective size (visually squaring it:
+            # e.g. a 26pt char rendered at 26*26=676pt, landing off-page).
+            # Normalize the rotation/skew to unit scale here so the size is
+            # applied exactly once, via Tf.
             m = char.pdf_matrix
+            m_scale = math.hypot(m.a, m.b) or 1.0
+            draw_a, draw_b, draw_c, draw_d = (
+                m.a / m_scale,
+                m.b / m_scale,
+                m.c / m_scale,
+                m.d / m_scale,
+            )
             text_draw_op = (
                 f"BT /{font_id} {char_size:f} Tf "
-                f"{m.a:.6f} {m.b:.6f} {m.c:.6f} {m.d:.6f} {m.e:.6f} {m.f:.6f} Tm "
+                f"{draw_a:.6f} {draw_b:.6f} {draw_c:.6f} {draw_d:.6f} {m.e:.6f} {m.f:.6f} Tm "
             )
             draw_op.append(text_draw_op.encode())
         elif char.vertical:
