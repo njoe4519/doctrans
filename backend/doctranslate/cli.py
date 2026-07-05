@@ -132,7 +132,7 @@ async def translate_pdf_file(file_path: str, args):
             break
         elif event["type"] == "finish":
             result = event["translate_result"]
-            logger.info(f"PDF Translation Finished! Output paths:\nDual: {result.mono_pdf_path}\nMono: {result.dual_pdf_path}")
+            logger.info(f"PDF Translation Finished! Output paths:\nMono: {result.mono_pdf_path}\nDual: {result.dual_pdf_path}")
             break
 
 def translate_reflowable_file(file_path: str, args):
