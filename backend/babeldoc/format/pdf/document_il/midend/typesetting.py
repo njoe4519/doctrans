@@ -862,6 +862,25 @@ class Typesetting:
             or ("TW" in self.lang_code)
         )
 
+    def _is_prominent_title(self, paragraph: il_version_1.PdfParagraph) -> bool:
+        """True only for large display headings (a paper/infographic title),
+        not every layout_label=='title' paragraph -- section headers like
+        "2 Related Work" also get that label but are usually only a couple
+        points larger than body text. Giving those the same "protect from
+        shrinking" treatment as a big title just means they no longer fit
+        their original one-line box at the larger uniform_scale and wrap
+        awkwardly instead -- worse than the undersized-heading problem this
+        is meant to fix. 14pt is a conservative cut well above typical body
+        (9-11pt) and typical section-header (11-13pt) sizes."""
+        if paragraph.layout_label != "title":
+            return False
+        font_size = (
+            paragraph.pdf_style.font_size
+            if (paragraph.pdf_style and paragraph.pdf_style.font_size)
+            else 0.0
+        )
+        return font_size > 14.0
+
     def preprocess_document(self, document: il_version_1.Document, pbar):
         """预处理文档，获取每个段落的最优缩放因子，不执行实际排版"""
         all_scales: list[float] = []
@@ -935,9 +954,21 @@ class Typesetting:
                 mode_scale = statistics.median(all_scales)
             # Force all paragraphs to use the exact same scale to keep font size synchronized,
             # while setting a floor of 0.8 to prevent microscopic, unreadable text sizes.
+            # Titles are excluded: the mode is computed across every unit on
+            # the page, so it's dominated by ordinary body text -- forcing a
+            # big, bold heading to that same (usually much smaller) scale is
+            # what made headings render noticeably undersized relative to
+            # the source. A title keeps its own individually-computed
+            # optimal_scale (from _get_optimal_scale above), floored so it
+            # never shrinks as aggressively as the 0.1 floor body/table text
+            # can hit.
             uniform_scale = max(mode_scale, 0.8)
             for paragraph in all_paragraphs:
-                if paragraph.optimal_scale is not None:
+                if paragraph.optimal_scale is None:
+                    continue
+                if self._is_prominent_title(paragraph):
+                    paragraph.optimal_scale = max(paragraph.optimal_scale, 0.85)
+                else:
                     paragraph.optimal_scale = uniform_scale
         else:
             logger.error(
@@ -1012,7 +1043,7 @@ class Typesetting:
             if unit_sizes:
                 max_font_size = max(unit_sizes)
         min_height = max(15.0, max_font_size * line_skip + 2.0)
-        if paragraph.layout_label == "title" and (box.y2 - box.y) < min_height:
+        if self._is_prominent_title(paragraph) and (box.y2 - box.y) < min_height:
             box = Box(x=box.x, y=box.y2 - min_height, x2=box.x2, y2=box.y2)
             paragraph.box = box
 
@@ -1067,7 +1098,11 @@ class Typesetting:
         except Exception:
             pass
 
-        min_scale = 0.1
+        # Titles get a much higher floor than ordinary text/tables: a heading
+        # rendered at 10% of its intended size to force an exact line-count
+        # match with the (shorter) source is worse than a heading that's
+        # merely 15% smaller than ideal but still clearly a heading.
+        min_scale = 0.85 if self._is_prominent_title(paragraph) else 0.1
         expand_space_flag = 0
         final_typeset_units = None
 
@@ -1769,7 +1804,13 @@ class Typesetting:
             or (paragraph.layout_label and ("table" in paragraph.layout_label or "header" in paragraph.layout_label))
             or is_table_layout
         )
-        if is_title_or_table and len(line_ys) > orig_line_count:
+        # Titles get one line of slack before being forced through the
+        # strict shrink loop below -- a translated heading running one line
+        # longer than the source is normal and expected, not something that
+        # should shrink the font to force an artificial line-count match.
+        # Tables keep zero tolerance since cell dimensions are meaningful.
+        line_tolerance = 1 if self._is_prominent_title(paragraph) else 0
+        if is_title_or_table and len(line_ys) > orig_line_count + line_tolerance:
             all_units_fit = False
 
         return typeset_units, all_units_fit
