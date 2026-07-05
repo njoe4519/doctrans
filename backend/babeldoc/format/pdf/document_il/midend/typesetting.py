@@ -866,6 +866,11 @@ class Typesetting:
         """预处理文档，获取每个段落的最优缩放因子，不执行实际排版"""
         all_scales: list[float] = []
         all_paragraphs: list[il_version_1.PdfParagraph] = []
+        # (paragraph, page, typesetting_units) cached from the first pass so
+        # the second pass below can estimate real rendered heights without
+        # re-parsing every paragraph's font/character data.
+        paragraph_context: list[tuple] = []
+        self._estimated_heights: dict[int, float] = {}
 
         for page in document.page:
             pbar.advance()
@@ -892,6 +897,7 @@ class Typesetting:
             for paragraph in page.pdf_paragraph:
                 all_paragraphs.append(paragraph)
                 unit_count = 0
+                typesetting_units = []
                 try:
                     typesetting_units = self.create_typesetting_units(paragraph, fonts)
                     unit_count = len(typesetting_units)
@@ -915,6 +921,7 @@ class Typesetting:
 
                 if paragraph.optimal_scale is not None:
                     all_scales.extend([paragraph.optimal_scale] * unit_count)
+                paragraph_context.append((paragraph, page, typesetting_units))
 
         # 获取缩放因子的众数
         if all_scales:
@@ -936,6 +943,38 @@ class Typesetting:
             logger.error(
                 "document_scales is empty, there seems no paragraph in this PDF"
             )
+
+        # Estimate each paragraph's real rendered height at its final scale,
+        # so render_page's row-shift (which runs next, before any paragraph
+        # is actually typeset) can react to translation growth instead of
+        # comparing against the original source-language box height. Without
+        # this, rows are spaced using stale (too-short) heights and later
+        # per-paragraph overflow -- which ordinary body paragraphs are
+        # allowed to have, since their scale is floored at 0.8 instead of
+        # shrinking further to guarantee fit -- lands on whatever the
+        # row-shift assumed was empty space below.
+        line_skip = 1.50 if self.is_cjk else 1.3
+        for paragraph, page, typesetting_units in paragraph_context:
+            if not typesetting_units or not paragraph.box or paragraph.optimal_scale is None:
+                continue
+            try:
+                est_units, _ = self._layout_typesetting_units(
+                    typesetting_units,
+                    paragraph.box,
+                    paragraph.optimal_scale,
+                    line_skip,
+                    paragraph,
+                    page,
+                    True,
+                )
+                if est_units:
+                    lowest_y = min(u.y for u in est_units if u.y is not None)
+                    needed_height = paragraph.box.y2 - lowest_y
+                    original_height = paragraph.box.y2 - paragraph.box.y
+                    if needed_height > original_height:
+                        self._estimated_heights[id(paragraph)] = needed_height
+            except Exception:
+                pass
 
     def _find_optimal_scale_and_layout(
         self,
@@ -1084,7 +1123,17 @@ class Typesetting:
                     page,
                     use_english_line_break,
                 )
-                if not is_title_or_table or all_units_fit:
+                # Ordinary body paragraphs normally take the early-return path
+                # below unconditionally (see NOTE above the widen-eligibility
+                # check: forcing every overflowing body paragraph through the
+                # strict shrink/expand loop caused regressions elsewhere).
+                # But an overflowing paragraph that's about to spill onto a
+                # figure/image is worse than a slightly smaller font, so scope
+                # the strict loop to that specific, narrow case too.
+                needs_strict_fit = is_title_or_table
+                if not all_units_fit and not needs_strict_fit:
+                    needs_strict_fit = self._paragraph_risks_figure_overlap(box, page)
+                if not needs_strict_fit or all_units_fit:
                     paragraph.scale = scale
                     paragraph.pdf_paragraph_composition = []
                     for unit in typeset_units:
@@ -1306,12 +1355,26 @@ class Typesetting:
         ):
             self.add_watermark(page)
         try:
+            def _looks_rotated(p) -> bool:
+                # A paragraph box far taller than it is wide is almost always
+                # rotated/vertical text (e.g. a sidebar watermark running
+                # top-to-bottom) rather than a real horizontal line of body
+                # text -- a normal line can't fit in a ~20pt-wide column.
+                # Left in the shift/grouping pool, such a box's *height*
+                # (routinely 5-10x a real line) gets read as "a paragraph
+                # this tall needs clearing", pushing ordinary rows down by
+                # hundreds of points for a decorative margin element that
+                # was never actually in their way.
+                w = p.box.x2 - p.box.x
+                h = p.box.y2 - p.box.y
+                return w > 0 and h > 3 * w and h > 30
             valid_paras = sorted(
                 [
                     p
                     for p in page.pdf_paragraph
                     if p.box
                     and all(c is not None for c in [p.box.x, p.box.y, p.box.x2, p.box.y2])
+                    and not _looks_rotated(p)
                 ],
                 key=lambda p: p.box.y2,
                 reverse=True
@@ -1338,6 +1401,7 @@ class Typesetting:
                     rows.append([p])
 
             # 2. Sweep rows top-to-bottom and shift them downwards to resolve overlaps
+            estimated_heights = getattr(self, "_estimated_heights", {})
             for k in range(1, len(rows)):
                 max_shift = 0.0
                 for p_lower in rows[k]:
@@ -1345,11 +1409,19 @@ class Typesetting:
                         for p_upper in rows[j]:
                             # Horizontal overlap check
                             if not (p_lower.box.x2 < p_upper.box.x or p_lower.box.x > p_upper.box.x2):
-                                # Vertical overlap check
-                                para_height = p_upper.box.y2 - p_upper.box.y
-                                required_gap = 1.5 if para_height < 36 else 4.0
-                                if p_lower.box.y2 + required_gap > p_upper.box.y:
-                                    shift = (p_lower.box.y2 + required_gap) - p_upper.box.y
+                                # Vertical overlap check. Use the estimated
+                                # post-translation height when it's taller
+                                # than the original box (see
+                                # preprocess_document) so this doesn't keep
+                                # spacing rows using stale source-language
+                                # heights.
+                                upper_height = estimated_heights.get(
+                                    id(p_upper), p_upper.box.y2 - p_upper.box.y
+                                )
+                                upper_effective_bottom = p_upper.box.y2 - upper_height
+                                required_gap = 1.5 if upper_height < 36 else 4.0
+                                if p_lower.box.y2 + required_gap > upper_effective_bottom:
+                                    shift = (p_lower.box.y2 + required_gap) - upper_effective_bottom
                                     if shift > max_shift:
                                         max_shift = shift
                 if max_shift > 0.0:
@@ -1847,6 +1919,65 @@ class Typesetting:
                 )
         return composition
 
+    def _paragraph_risks_figure_overlap(self, box: Box, page) -> bool:
+        """True if a figure/image sits close enough below or to the right of
+        `box` that an unchecked overflow (the fast path ordinary paragraphs
+        normally take) would visibly land on it. Deliberately generous -- a
+        false positive just routes the paragraph through the strict
+        shrink/expand loop instead of the fast path, which is not itself a
+        regression risk (that loop is what titles/tables already use)."""
+        lookahead = 200.0  # pt
+        for figure in page.pdf_figure:
+            if (
+                figure.box.y2 < box.y
+                and figure.box.y2 > box.y - lookahead
+                and not (figure.box.x >= box.x2 or figure.box.x2 <= box.x)
+            ):
+                return True
+            if (
+                figure.box.x > box.x2
+                and figure.box.x < box.x2 + lookahead
+                and not (figure.box.y >= box.y2 or figure.box.y2 <= box.y)
+            ):
+                return True
+        # The active pipeline files real images as PdfForm(form_type="image")
+        # in page.pdf_form -- pdf_figure above is only ever populated by the
+        # unused legacy pdfminer converter, so it's always empty in practice.
+        for form in page.pdf_form:
+            if form.form_type != "image" or not form.box:
+                continue
+            if (
+                form.box.y2 < box.y
+                and form.box.y2 > box.y - lookahead
+                and not (form.box.x >= box.x2 or form.box.x2 <= box.x)
+            ):
+                return True
+            if (
+                form.box.x > box.x2
+                and form.box.x < box.x2 + lookahead
+                and not (form.box.y >= box.y2 or form.box.y2 <= box.y)
+            ):
+                return True
+        if hasattr(page, "page_layout"):
+            for layout in page.page_layout:
+                if not (layout.box and layout.class_name in ("figure", "image")):
+                    continue
+                l_y1 = -layout.box.y2
+                l_y2 = -layout.box.y
+                if (
+                    l_y2 < box.y
+                    and l_y2 > box.y - lookahead
+                    and not (layout.box.x >= box.x2 or layout.box.x2 <= box.x)
+                ):
+                    return True
+                if (
+                    layout.box.x > box.x2
+                    and layout.box.x < box.x2 + lookahead
+                    and not (l_y1 >= box.y2 or l_y2 <= box.y)
+                ):
+                    return True
+        return False
+
     def get_max_right_space(self, current_box: Box, page, paragraph=None) -> float:
         """获取段落右侧最大可用空间
 
@@ -1899,6 +2030,37 @@ class Typesetting:
                 figure.box.y >= current_box.y2 or figure.box.y2 <= current_box.y
             ):
                 max_x = min(max_x, figure.box.x)
+        # page.pdf_figure is only ever populated by the legacy pdfminer-based
+        # converter (backend/babeldoc/format/pdf/converter.py), which the
+        # active pipeline no longer uses. The current parser
+        # (new_parser/sinks/legacy_ir.py: emit_native_image_xobject) files
+        # every image as a PdfForm with form_type="image" in page.pdf_form
+        # instead -- so pdf_figure is always empty in practice and this is
+        # the list that actually has real image boxes.
+        for form in page.pdf_form:
+            if form.form_type != "image" or not form.box:
+                continue
+            if form.box.x > current_box.x and not (
+                form.box.y >= current_box.y2 or form.box.y2 <= current_box.y
+            ):
+                max_x = min(max_x, form.box.x)
+        # The layout detection model *also* independently labels some regions
+        # class_name "figure"/"image" in page.page_layout -- worth checking
+        # too since it occasionally catches something the XObject walk above
+        # misses (or vice versa; the two are unreliable in different ways).
+        # That list uses a top-down (image) Y axis, the mirror of
+        # pdf_paragraph/pdf_figure/pdf_form's bottom-up PDF Y axis, hence the
+        # negation below (same convention already used for the "table" check
+        # earlier in this file).
+        if hasattr(page, "page_layout"):
+            for layout in page.page_layout:
+                if layout.box and layout.class_name in ("figure", "image"):
+                    l_y1 = -layout.box.y2
+                    l_y2 = -layout.box.y
+                    if layout.box.x > current_box.x and not (
+                        l_y1 >= current_box.y2 or l_y2 <= current_box.y
+                    ):
+                        max_x = min(max_x, layout.box.x)
 
         return max_x
 
@@ -1935,6 +2097,26 @@ class Typesetting:
                 figure.box.x >= current_box.x2 or figure.box.x2 <= current_box.x
             ):
                 min_y = max(min_y, figure.box.y2)
+        # See get_max_right_space for why the active pipeline files real
+        # images under page.pdf_form (form_type == "image"), not pdf_figure.
+        for form in page.pdf_form:
+            if form.form_type != "image" or not form.box:
+                continue
+            if form.box.y2 < current_box.y and not (
+                form.box.x >= current_box.x2 or form.box.x2 <= current_box.x
+            ):
+                min_y = max(min_y, form.box.y2)
+        # See get_max_right_space for why the layout-model page_layout check
+        # (Y axis negated -- top-down layout coords vs bottom-up PDF coords)
+        # is also worth doing alongside the two checks above.
+        if hasattr(page, "page_layout"):
+            for layout in page.page_layout:
+                if layout.box and layout.class_name in ("figure", "image"):
+                    l_y2 = -layout.box.y
+                    if l_y2 < current_box.y and not (
+                        layout.box.x >= current_box.x2 or layout.box.x2 <= current_box.x
+                    ):
+                        min_y = max(min_y, l_y2)
 
         return min_y
 
