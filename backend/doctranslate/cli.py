@@ -271,48 +271,6 @@ def run_web_server(args):
     from doctranslate.web_server import app
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
-def run_modal_translation(args):
-    """Translate file(s) locally against the GPU-only endpoints deployed via
-    `modal deploy backend/doctranslate/modal_runner.py`.
-
-    The babeldoc pipeline (parsing, paragraph building, typesetting, rendering)
-    runs on this machine -- only the translation (vLLM) and layout-detection
-    (MinerU) calls go to Modal, so it only bills for actual GPU time. Files run
-    concurrently as local asyncio tasks; they share the same warm GPU container
-    via vLLM's continuous batching instead of each file spinning one up.
-    """
-    if not args.vllm_url or not args.gpu_token:
-        logger.error(
-            "Missing --vllm-url/--gpu-token (or MODAL_VLLM_URL/MODAL_GPU_TOKEN env vars). "
-            "Deploy the GPU service first: modal deploy backend/doctranslate/modal_runner.py"
-        )
-        return
-
-    class _ModalTranslateArgs:
-        pass
-
-    ns = _ModalTranslateArgs()
-    ns.lang_in = args.lang_in
-    ns.lang_out = args.lang_out
-    ns.output_dir = None
-    ns.mode = args.mode
-    ns.ollama_model = args.model
-    ns.ollama_url = args.vllm_url
-    ns.api_key = args.gpu_token
-    ns.mineru_api = args.mineru_url
-    ns.onnx = not args.mineru_url
-    ns.pages = getattr(args, "pages", None)
-    ns.debug = getattr(args, "debug", False)
-
-    async def _run_all():
-        valid_files = [f for f in args.files if os.path.exists(f)]
-        for f in args.files:
-            if f not in valid_files:
-                logger.error(f"File not found: {f}")
-        await asyncio.gather(*(translate_pdf_file(f, ns) for f in valid_files))
-
-    asyncio.run(_run_all())
-
 def load_dotenv():
     """Load env variables from .env in the project root folder if present."""
     root_dir = Path(__file__).resolve().parent.parent.parent
@@ -331,7 +289,7 @@ def load_dotenv():
 def main():
     load_dotenv()
     parser = argparse.ArgumentParser(description="DocTranslate - Document Conversion & Translation tool.")
-    subparsers = parser.add_subparsers(dest="command", help="Subcommand: translate (default), web or modal-translate")
+    subparsers = parser.add_subparsers(dest="command", help="Subcommand: translate (default) or web")
 
     # Translate Subparser (Runs file translation via CLI)
     translate_parser = subparsers.add_parser("translate", help="Translate file(s) directly from command line.")
@@ -350,21 +308,6 @@ def main():
     translate_parser.add_argument("--no-think", action="store_true", help="Disable <think> reasoning blocks on reasoning-capable models (e.g. Gemma 4) via Ollama's think toggle. No effect on non-reasoning models.")
     translate_parser.add_argument("--debug", action="store_true", help="Enable debug logging.")
 
-    # Modal Translate Subparser (translates locally, using the GPU-only endpoints
-    # deployed via `modal deploy backend/doctranslate/modal_runner.py` -- the
-    # babeldoc pipeline itself runs on this machine, not on Modal).
-    modal_parser = subparsers.add_parser("modal-translate", help="Translate file(s) locally using a Modal-hosted GPU endpoint for translation/layout.")
-    modal_parser.add_argument("files", nargs="+", help="Paths to PDF files to translate.")
-    modal_parser.add_argument("-li", "--lang-in", default="en", help="Source language code (default: en).")
-    modal_parser.add_argument("-lo", "--lang-out", default="vi", help="Target language code (default: vi).")
-    modal_parser.add_argument("--mode", choices=["mono", "dual", "both"], default="both", help="Output layout: mono, dual, or both (default: both).")
-    modal_parser.add_argument("--model", default=os.environ.get("MODAL_MODEL", "Qwen/Qwen3.6-35B-A3B"), help="Model name to send to the vLLM endpoint (default: Qwen/Qwen3.6-35B-A3B).")
-    modal_parser.add_argument("--vllm-url", default=os.environ.get("MODAL_VLLM_URL"), help="vLLM endpoint URL printed by `modal deploy` (e.g. https://...--vllm-endpoint.modal.run/v1).")
-    modal_parser.add_argument("--mineru-url", default=os.environ.get("MODAL_MINERU_URL"), help="MinerU endpoint URL printed by `modal deploy` (e.g. https://...--mineru-endpoint.modal.run/parse).")
-    modal_parser.add_argument("--gpu-token", default=os.environ.get("MODAL_GPU_TOKEN"), help="Bearer token matching the GPU_AUTH_TOKEN secret set on the deployed service.")
-    modal_parser.add_argument("--pages", help="Pages to translate, e.g. 1-2, 5 (default: all).")
-    modal_parser.add_argument("--debug", action="store_true", help="Enable debug logging.")
-
     # Web Subparser (Starts local web API and opens UI)
     web_parser = subparsers.add_parser("web", help="Start the web-based translation user interface.")
     web_parser.add_argument("--host", default="127.0.0.1", help="Host address to run the web server on (default: 127.0.0.1).")
@@ -372,10 +315,10 @@ def main():
     web_parser.add_argument("--force-build", action="store_true", help="Force rebuild of frontend React assets.")
     web_parser.add_argument("--debug", action="store_true", help="Enable debug logging.")
 
-    # For backward compatibility: if first arg is not "web", "translate" or "modal-translate",
+    # For backward compatibility: if first arg is not "web" or "translate",
     # default to "translate" command with the file arguments.
     args_list = sys.argv[1:]
-    if len(args_list) > 0 and args_list[0] not in ["web", "translate", "modal-translate", "-h", "--help"]:
+    if len(args_list) > 0 and args_list[0] not in ["web", "translate", "-h", "--help"]:
         # Prepend 'translate' so parser handles it correctly
         args_list.insert(0, "translate")
 
@@ -400,8 +343,6 @@ def main():
                 translate_reflowable_file(file_path, args)
             else:
                 logger.error(f"Unsupported file format: {ext}")
-    elif args.command == "modal-translate":
-        run_modal_translation(args)
     else:
         parser.print_help()
 

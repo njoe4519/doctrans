@@ -93,11 +93,6 @@ function Dashboard() {
     api_key: "ollama",
     mineru_api: "",
     no_think: false,
-    modal_vllm_url: "",
-    modal_mineru_url: "",
-    modal_gpu_token: "",
-    use_cloud: false,
-    cloud_model: "Qwen/Qwen3.6-35B-A3B",
   });
   const [settingsLoading, setSettingsLoading] = useState(true);
 
@@ -218,11 +213,6 @@ type SettingsShape = {
   api_key: string;
   mineru_api: string;
   no_think: boolean;
-  modal_vllm_url: string;
-  modal_mineru_url: string;
-  modal_gpu_token: string;
-  use_cloud: boolean;
-  cloud_model: string;
 };
 
 function SettingsTab({
@@ -268,80 +258,6 @@ function SettingsTab({
     >
       <h2 className="text-xl font-semibold mb-6">Cài đặt</h2>
       <form onSubmit={handleSave} className="space-y-6">
-
-        {/* Cloud Modal settings */}
-        <div className="space-y-4 rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-sm font-semibold">Dịch qua Modal Cloud GPU</div>
-              <div className="text-xs text-muted-foreground mt-0.5">Dùng GPU serverless từ xa để dịch nhanh hơn.</div>
-            </div>
-            <label className="relative inline-flex cursor-pointer items-center">
-              <input
-                type="checkbox"
-                checked={settings.use_cloud}
-                onChange={(e) => setSettings({ ...settings, use_cloud: e.target.checked })}
-                className="peer sr-only"
-              />
-              <div className="peer h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-all after:content-[''] peer-checked:bg-gradient-accent peer-checked:after:translate-x-full" />
-            </label>
-          </div>
-
-          {settings.use_cloud && (
-            <div className="space-y-4 pt-3 border-t border-border">
-              <div className="text-[11px] text-muted-foreground/80">
-                Deploy dịch vụ GPU-only một lần (<code>modal deploy backend/doctranslate/modal_runner.py</code>),
-                sau đó dán 2 URL endpoint mà nó in ra bên dưới. Chỉ các lệnh gọi GPU vLLM/MinerU chạy trên Modal --
-                phần parse và render PDF vẫn chạy trên máy này, nên chỉ tính phí cho thời gian GPU thực tế.
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">URL Endpoint vLLM</label>
-                  <input
-                    type="text"
-                    placeholder="https://...--vllm-endpoint.modal.run/v1"
-                    value={settings.modal_vllm_url}
-                    onChange={(e) => setSettings({ ...settings, modal_vllm_url: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">URL Endpoint MinerU</label>
-                  <input
-                    type="text"
-                    placeholder="https://...--mineru-endpoint.modal.run/parse"
-                    value={settings.modal_mineru_url}
-                    onChange={(e) => setSettings({ ...settings, modal_mineru_url: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">GPU Auth Token</label>
-                  <input
-                    type="password"
-                    placeholder={settings.modal_gpu_token ? "••••••••••••" : "khớp với secret GPU_AUTH_TOKEN"}
-                    value={settings.modal_gpu_token}
-                    onChange={(e) => setSettings({ ...settings, modal_gpu_token: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Model LLM trên Cloud</label>
-                  <input
-                    type="text"
-                    placeholder="Qwen/Qwen3.6-35B-A3B"
-                    value={settings.cloud_model}
-                    onChange={(e) => setSettings({ ...settings, cloud_model: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-border bg-muted px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
 
         {/* Local settings */}
         <div className="space-y-4 rounded-2xl border border-border bg-card p-5">
@@ -433,7 +349,7 @@ function UploadCard({ onTaskDone }: { onTaskDone: () => void }) {
   const [langOut, setLangOut] = useState("vi");
   const [mode, setMode] = useState("both");
   const [progress, setProgress] = useState(0);
-  const [stage, setStage] = useState<"idle" | "uploading" | "parsing" | "translating" | "done" | "error">("idle");
+  const [stage, setStage] = useState<"idle" | "uploading" | "parsing" | "translating" | "exporting" | "done" | "error">("idle");
   const [taskId, setTaskId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [outputFiles, setOutputFiles] = useState<{ mono?: string; dual?: string }>({});

@@ -43,7 +43,7 @@ from doctranslate.exporters.html_exporter import export_html_file
 
 # Imports from BabelDOC
 from babeldoc.format.pdf.translation_config import TranslationConfig, WatermarkOutputMode
-from babeldoc.translator.translator import OpenAITranslator, set_translate_rate_limiter
+from babeldoc.translator.translator import set_translate_rate_limiter
 from doctranslate.translator_factory import build_translator
 from babeldoc.docvision.doclayout import OnnxModel
 import babeldoc.format.pdf.high_level
@@ -82,15 +82,6 @@ class SettingsModel(BaseModel):
     # Disables the <think> block on reasoning-capable local models (e.g.
     # Gemma 4) via Ollama's `think` toggle. No effect on non-reasoning models.
     no_think: bool = False
-    # URLs of the two GPU-only endpoints exposed by `modal deploy
-    # backend/doctranslate/modal_runner.py` (vLLM chat + MinerU parse). The babeldoc
-    # pipeline itself still runs on this machine -- only these two calls go to Modal,
-    # so Modal only bills for actual GPU time.
-    modal_vllm_url: Optional[str] = None
-    modal_mineru_url: Optional[str] = None
-    modal_gpu_token: Optional[str] = None
-    use_cloud: bool = False
-    cloud_model: str = "Qwen/Qwen3.6-35B-A3B"
 
 # Default settings
 global_settings = {
@@ -99,13 +90,6 @@ global_settings = {
     "api_key": os.environ.get("API_KEY", "ollama"),
     "mineru_api": "",
     "no_think": False,
-    "modal_vllm_url": os.environ.get("MODAL_VLLM_URL", ""),
-    "modal_mineru_url": os.environ.get("MODAL_MINERU_URL", ""),
-    "modal_gpu_token": os.environ.get("MODAL_GPU_TOKEN", ""),
-    # Must be explicitly opted into via the Settings UI -- do not auto-enable
-    # just because MODAL_VLLM_URL happens to be configured in .env.
-    "use_cloud": False,
-    "cloud_model": "Qwen/Qwen3.6-35B-A3B",
 }
 
 @app.get("/api/settings")
@@ -119,11 +103,6 @@ def save_settings(settings: SettingsModel):
     global_settings["api_key"] = settings.api_key or "ollama"
     global_settings["mineru_api"] = settings.mineru_api or ""
     global_settings["no_think"] = settings.no_think
-    global_settings["modal_vllm_url"] = settings.modal_vllm_url or ""
-    global_settings["modal_mineru_url"] = settings.modal_mineru_url or ""
-    global_settings["modal_gpu_token"] = settings.modal_gpu_token or ""
-    global_settings["use_cloud"] = settings.use_cloud
-    global_settings["cloud_model"] = settings.cloud_model
 
     return {"status": "success", "settings": global_settings}
 
@@ -144,65 +123,35 @@ async def run_pdf_translation(task_id: str, input_path: str, lang_in: str, lang_
 
     The babeldoc pipeline (parsing, paragraph building, typesetting, rendering)
     always runs locally on this machine -- it's CPU-bound and doesn't need a GPU.
-    When `use_cloud` is on, only the translation and layout-detection calls are
-    routed to the GPU-only endpoints deployed via
-    backend/doctranslate/modal_runner.py, so Modal only bills for actual GPU
-    inference time instead of local CPU work too.
     """
     try:
         tasks_db[task_id]["stage"] = "parsing"
         tasks_db[task_id]["progress"] = 5
 
-        if global_settings.get("use_cloud"):
-            vllm_url = global_settings.get("modal_vllm_url")
-            mineru_url = global_settings.get("modal_mineru_url")
-            gpu_token = global_settings.get("modal_gpu_token")
-            if not vllm_url or not gpu_token:
-                raise RuntimeError(
-                    "Cloud GPU is enabled but modal_vllm_url/modal_gpu_token are not "
-                    "set. Run `modal deploy backend/doctranslate/modal_runner.py` and "
-                    "put the printed URLs + your GPU_AUTH_TOKEN into Settings."
-                )
-            logger.info(f"Task {task_id}: using Modal GPU endpoint {vllm_url}")
-            translator = OpenAITranslator(
-                lang_in=lang_in,
-                lang_out=lang_out,
-                model=global_settings.get("cloud_model", "Qwen/Qwen3.6-35B-A3B"),
-                base_url=vllm_url,
-                api_key=gpu_token,
-                ignore_cache=True,
-            )
-            if mineru_url:
-                doc_layout_model = MinerULayoutModel(
-                    mineru_api_url=mineru_url, mineru_api_token=gpu_token
-                )
-            else:
-                doc_layout_model = OnnxModel.from_pretrained()
-        else:
-            # 1. Initialize Ollama OpenAI Translator. If OPENROUTER_API_KEY
-            # is set, this is wrapped in a fallback chain that tries a
-            # couple of free OpenRouter models first -- see
-            # translator_factory.build_translator.
-            translator = build_translator(
-                lang_in=lang_in,
-                lang_out=lang_out,
-                model=ollama_model,
-                base_url=ollama_url,
-                api_key=api_key,
-                ignore_cache=True,
-                think=False if global_settings.get("no_think") else None,
-            )
+        # 1. Initialize Ollama OpenAI Translator. If OPENROUTER_API_KEY
+        # is set, this is wrapped in a fallback chain that tries a
+        # couple of free OpenRouter models first -- see
+        # translator_factory.build_translator.
+        translator = build_translator(
+            lang_in=lang_in,
+            lang_out=lang_out,
+            model=ollama_model,
+            base_url=ollama_url,
+            api_key=api_key,
+            ignore_cache=True,
+            think=False if global_settings.get("no_think") else None,
+        )
 
-            # 2. Setup layout model. ONNX is the default -- MinerU's raw table
-            # bbox currently suppresses BabelDOC's own (more granular) text
-            # detection inside table regions and produces worse results (see
-            # project notes). Only opt into MinerU by explicitly setting a
-            # MinerU API URL in Settings.
-            if mineru_api:
-                logger.info(f"Using MinerU 2.5 Pro adapter with API: {mineru_api}")
-                doc_layout_model = MinerULayoutModel(mineru_api_url=mineru_api)
-            else:
-                doc_layout_model = OnnxModel.from_pretrained()
+        # 2. Setup layout model. ONNX is the default -- MinerU's raw table
+        # bbox currently suppresses BabelDOC's own (more granular) text
+        # detection inside table regions and produces worse results (see
+        # project notes). Only opt into MinerU by explicitly setting a
+        # MinerU API URL in Settings.
+        if mineru_api:
+            logger.info(f"Using MinerU 2.5 Pro adapter with API: {mineru_api}")
+            doc_layout_model = MinerULayoutModel(mineru_api_url=mineru_api)
+        else:
+            doc_layout_model = OnnxModel.from_pretrained()
 
         no_dual = mode == "mono"
         no_mono = mode == "dual"
