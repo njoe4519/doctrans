@@ -1033,9 +1033,13 @@ class Typesetting:
                 if est_units:
                     lowest_y = min(u.y for u in est_units if u.y is not None)
                     needed_height = paragraph.box.y2 - lowest_y
-                    original_height = paragraph.box.y2 - paragraph.box.y
-                    if needed_height > original_height:
-                        self._estimated_heights[id(paragraph)] = needed_height
+                    # Always record the real estimated height, not just when
+                    # it exceeds the source box (overflow) -- render_page's
+                    # pull-up compaction pass needs the underflow case too
+                    # (translated text needing FEWER lines than the source),
+                    # otherwise it silently falls back to the full original
+                    # height and never detects any slack to close.
+                    self._estimated_heights[id(paragraph)] = needed_height
             except Exception:
                 pass
 
@@ -1502,6 +1506,43 @@ class Typesetting:
                     for p in rows[k]:
                         p.box.y -= max_shift
                         p.box.y2 -= max_shift
+
+            # 3. Compact: pull a row UP when the row(s) above it rendered
+            # shorter than their original (source-language) box -- e.g. a
+            # translation that needed fewer lines at the page's font scale.
+            # Without this, each paragraph keeps the source's box position/
+            # height regardless of how much of it the translated text
+            # actually fills, leaving a visible dead gap before the next
+            # paragraph starts. Only pulls a row up against a row it
+            # actually overlaps horizontally (same reference the push-down
+            # pass above uses) -- a row with no such reference (e.g. the
+            # first row, or a column with nothing above it) is left in place
+            # rather than drifting toward the top of the page.
+            for k in range(1, len(rows)):
+                min_pullup = None
+                for p_lower in rows[k]:
+                    for j in range(k):
+                        for p_upper in rows[j]:
+                            if not (
+                                p_lower.box.x2 < p_upper.box.x
+                                or p_lower.box.x > p_upper.box.x2
+                            ):
+                                upper_height = estimated_heights.get(
+                                    id(p_upper), p_upper.box.y2 - p_upper.box.y
+                                )
+                                upper_effective_bottom = (
+                                    p_upper.box.y2 - upper_height
+                                )
+                                required_gap = 1.5 if upper_height < 36 else 4.0
+                                slack = (
+                                    p_lower.box.y2 - required_gap
+                                ) - upper_effective_bottom
+                                if min_pullup is None or slack < min_pullup:
+                                    min_pullup = slack
+                if min_pullup is not None and min_pullup > 0.0:
+                    for p in rows[k]:
+                        p.box.y += min_pullup
+                        p.box.y2 += min_pullup
         except Exception as e:
             logger.warning(
                 f"Failed to adjust paragraph positions on page {page.page_number}: {e}"
