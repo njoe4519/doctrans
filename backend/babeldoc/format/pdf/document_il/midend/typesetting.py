@@ -887,6 +887,19 @@ class Typesetting:
         body_font_size = getattr(self, "_body_font_size", 11.0)
         return font_size > body_font_size * 1.3
 
+    @staticmethod
+    def _is_plain_body_paragraph(paragraph: il_version_1.PdfParagraph) -> bool:
+        """True only for ordinary flowing body text -- not a table cell,
+        formula, title, caption, or anything else the layout model tags
+        separately. Used to widen the row-shift gap ONLY between two
+        confirmed plain-text paragraphs (see render_page): tables and
+        formulas often sit partially outside their own detected layout
+        region (a table's last rows can fall outside the region the layout
+        model drew around the table), so excluding them by checking for a
+        "table"/"formula" label is unreliable -- requiring BOTH sides to be
+        confirmed plain text is the safer, opt-in direction."""
+        return paragraph.layout_label in ("text", "plain text", "paragraph_hybrid")
+
     def preprocess_document(self, document: il_version_1.Document, pbar):
         """预处理文档，获取每个段落的最优缩放因子，不执行实际排版"""
         all_paragraphs: list[il_version_1.PdfParagraph] = []
@@ -1496,7 +1509,26 @@ class Typesetting:
                                     id(p_upper), p_upper.box.y2 - p_upper.box.y
                                 )
                                 upper_effective_bottom = p_upper.box.y2 - upper_height
-                                required_gap = 1.5 if upper_height < 36 else 4.0
+                                if upper_height >= 36:
+                                    required_gap = 4.0
+                                elif self._is_plain_body_paragraph(
+                                    p_upper
+                                ) and self._is_plain_body_paragraph(p_lower):
+                                    # 1.5pt was thinner than the real gap
+                                    # between the estimated and
+                                    # actually-rendered line position on
+                                    # dense multi-bullet layouts -- a
+                                    # consistent ~2-3pt overlap between a
+                                    # wrapped bullet's last line and the next
+                                    # bullet's first line. Only widen it
+                                    # between two confirmed plain-text
+                                    # paragraphs -- tables/formulas can sit
+                                    # partially outside their own detected
+                                    # layout region, so this must not fire
+                                    # just because both happen to be short.
+                                    required_gap = 4.0
+                                else:
+                                    required_gap = 1.5
                                 if p_lower.box.y2 + required_gap > upper_effective_bottom:
                                     shift = (p_lower.box.y2 + required_gap) - upper_effective_bottom
                                     if shift > max_shift:
@@ -1533,7 +1565,15 @@ class Typesetting:
                                 upper_effective_bottom = (
                                     p_upper.box.y2 - upper_height
                                 )
-                                required_gap = 1.5 if upper_height < 36 else 4.0
+                                # Same gap rule as the push-down pass above.
+                                if upper_height >= 36:
+                                    required_gap = 4.0
+                                elif self._is_plain_body_paragraph(
+                                    p_upper
+                                ) and self._is_plain_body_paragraph(p_lower):
+                                    required_gap = 4.0
+                                else:
+                                    required_gap = 1.5
                                 slack = (
                                     p_lower.box.y2 - required_gap
                                 ) - upper_effective_bottom
