@@ -343,6 +343,18 @@ class PageLayout:
             "required": True,
         },
     )
+    # Page-level reading-order index from a source that actually solved for
+    # it (currently only MinerU's `index`, which sequences text/table/figure
+    # blocks the way a human would read them, across columns). None when the
+    # detector (ONNX, RPC) never computed one -- `id` above is NOT a
+    # substitute, it's just this box's position after YoloResult's
+    # confidence-descending sort.
+    reading_order: int | None = field(
+        default=None,
+        metadata={
+            "type": "Attribute",
+        },
+    )
 
 
 @dataclass(slots=True)
@@ -1218,6 +1230,20 @@ class PdfParagraph:
         default=None,
         metadata={
             "name": "renderOrder",
+            "type": "Attribute",
+        },
+    )
+    # Reading order copied from this paragraph's PageLayout region (currently
+    # only set when the layout model is MinerU -- see base_doclayout.YoloBox
+    # and paragraph_finder._group_characters_into_paragraphs). Distinct from
+    # render_order above: render_order is PDF content-stream draw order,
+    # used for paint/z-order; this is the actual human reading order used to
+    # decide translation sequence. None means "no better signal than
+    # render_order/list order" -- callers must not sort on this field unless
+    # every paragraph on the page has a value.
+    reading_order: int | None = field(
+        default=None,
+        metadata={
             "type": "Attribute",
         },
     )

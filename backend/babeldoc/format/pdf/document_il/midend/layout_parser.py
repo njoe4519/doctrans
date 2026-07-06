@@ -161,6 +161,7 @@ class LayoutParser:
                         ),
                         conf=layout.conf.item(),
                         class_name=layouts.names[layout.cls],
+                        reading_order=getattr(layout, "reading_order", None),
                     )
                     page_layouts.append(page_layout)
 

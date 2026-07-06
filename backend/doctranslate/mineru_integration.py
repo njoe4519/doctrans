@@ -33,8 +33,7 @@ MINERU_CLASS_MAP = {
 class MinerULayoutModel(DocLayoutModel):
     def __init__(self, mineru_api_url: str = None, mineru_api_token: str = None):
         """
-        mineru_api_url: URL to a MinerU API endpoint (local, or a remote GPU service
-            such as the one deployed from backend/doctranslate/modal_runner.py).
+        mineru_api_url: URL to a MinerU API endpoint (local, or a remote GPU service).
         mineru_api_token: bearer token sent as `Authorization: Bearer <token>` when
             calling a remote endpoint that requires it. Ignored for local endpoints
             that don't check it.
@@ -227,28 +226,46 @@ except Exception as e:
             onnx_results = self.onnx_model.predict(image)
             onnx_result = onnx_results[0]
 
-            final_boxes = []
+            final_boxes: list[YoloBox] = []
 
-            # 1. Add all high-fidelity non-text elements from MinerU
-            mineru_non_text = []
+            # 1. Add ALL blocks from MinerU -- tables/figures/formulas *and*
+            # text/title. MinerU's own text detection (plus its `index` --
+            # a real solved-for reading order across columns/tables/figures,
+            # not just this block's own array position) is more reliable
+            # than re-detecting text boxes from a rasterized page image via
+            # ONNX, so prefer it outright instead of only ever taking
+            # non-text elements from MinerU and always re-deriving text
+            # boxes from ONNX.
+            mineru_boxes = []
             for b in mineru_blocks:
                 bbox = b.get("bbox")
                 block_type = b.get("type", "text")
                 if not bbox or len(bbox) != 4:
                     continue
                 cls_idx = MINERU_CLASS_MAP.get(block_type, 1)
+                x0 = float(bbox[0])
+                y0 = float(bbox[1])
+                x1 = float(bbox[2])
+                y1 = float(bbox[3])
+                # np.float32, not a plain float -- downstream (layout_parser.py)
+                # calls .item() on box.conf, matching the type ONNX/RPC boxes
+                # already carry via their own numpy boxes_data path.
+                conf = np.float32(b.get("score", 0.9))
+                reading_order = b.get("index")
+                mineru_boxes.append([x0, y0, x1, y1])
+                final_boxes.append(
+                    YoloBox(
+                        xyxy=np.array([x0, y0, x1, y1], dtype=np.float32),
+                        conf=conf,
+                        cls=cls_idx,
+                        reading_order=reading_order,
+                    )
+                )
 
-                # Keep tables, figures, formulas from MinerU
-                if cls_idx >= 3:
-                    x0 = float(bbox[0])
-                    y0 = float(bbox[1])
-                    x1 = float(bbox[2])
-                    y1 = float(bbox[3])
-                    conf = b.get("score", 0.9)
-                    mineru_non_text.append([x0, y0, x1, y1, conf, cls_idx])
-                    final_boxes.append([x0, y0, x1, y1, conf, cls_idx])
-
-            # 2. Add text elements from native ONNX model, filtering out heavy overlaps with MinerU non-text blocks
+            # 2. Add text elements from native ONNX model only where MinerU
+            # didn't already detect something at that location -- fills gaps
+            # in MinerU's coverage instead of duplicating it. These have no
+            # known reading order (MinerU didn't place them).
             for box in onnx_result.boxes:
                 x0, y0, x1, y1 = box.xyxy
                 conf = box.conf
@@ -265,9 +282,9 @@ except Exception as e:
                     if cls == 10:
                         cls = 1
 
-                    # Check overlap ratio with MinerU non-text blocks
+                    # Check overlap ratio with MinerU blocks (any class)
                     overlaps = False
-                    for m_box in mineru_non_text:
+                    for m_box in mineru_boxes:
                         mx0, my0, mx1, my1 = m_box[:4]
                         int_x0 = max(pdf_x0, mx0)
                         int_y0 = max(pdf_y0, my0)
@@ -282,15 +299,17 @@ except Exception as e:
                                 break
 
                     if not overlaps:
-                        final_boxes.append([pdf_x0, pdf_y0, pdf_x1, pdf_y1, conf, cls])
+                        final_boxes.append(
+                            YoloBox(
+                                xyxy=np.array(
+                                    [pdf_x0, pdf_y0, pdf_x1, pdf_y1], dtype=np.float32
+                                ),
+                                conf=conf,
+                                cls=cls,
+                            )
+                        )
 
-            # Convert to numpy array
-            if final_boxes:
-                np_boxes = np.array(final_boxes, dtype=np.float32)
-            else:
-                np_boxes = np.empty((0, 6), dtype=np.float32)
-
-            yolo_result = YoloResult(boxes_data=np_boxes, names=self._names)
+            yolo_result = YoloResult(boxes=final_boxes, names=self._names)
 
             # Draw debug image if debug mode is active
             save_debug_image(image, yolo_result, page_num + 1)

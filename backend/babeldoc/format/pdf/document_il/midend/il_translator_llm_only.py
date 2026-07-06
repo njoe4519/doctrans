@@ -479,8 +479,10 @@ class ILTranslatorLLMOnly:
         """Process cross-column paragraphs within the same page.
 
         If two adjacent body-text paragraphs have a gap in their y2 coordinate
-        greater than 20 units, they are considered split across columns and
-        will be translated together.
+        greater than ~2.5% of the page height, they are considered split
+        across columns and will be translated together. Scaled to page height
+        (roughly 20pt on a US-Letter/A4 page) instead of a fixed point value
+        so it stays meaningful on much larger or smaller page sizes.
         """
         self.translation_config.raise_if_cancelled()
 
@@ -488,6 +490,11 @@ class ILTranslatorLLMOnly:
             tracker = DocumentTranslateTracker()
         if translated_ids is None:
             translated_ids = set()
+
+        page_height = None
+        if page.mediabox and page.mediabox.box:
+            page_height = page.mediabox.box.y2 - page.mediabox.box.y
+        gap_threshold = page_height * 0.025 if page_height and page_height > 0 else 20.0
 
         # Filter body-text paragraphs maintaining original order
         body_paragraphs = self._filter_paragraphs(
@@ -513,7 +520,7 @@ class ILTranslatorLLMOnly:
             ):
                 continue
 
-            if p2.box.y2 - p1.box.y2 <= 20:
+            if p2.box.y2 - p1.box.y2 <= gap_threshold:
                 continue
 
             total_token_count = self.calc_token_count(
@@ -574,13 +581,18 @@ class ILTranslatorLLMOnly:
             return set()
 
         page_width = None
+        page_height = None
         if page.mediabox and page.mediabox.box:
             page_width = page.mediabox.box.x2 - page.mediabox.box.x
+            page_height = page.mediabox.box.y2 - page.mediabox.box.y
         if not page_width or page_width <= 0:
             return set()
 
         max_cell_width = page_width * 0.3
-        row_tolerance = 3.0
+        # Row-height tolerance scaled to page height (roughly 3pt on a
+        # US-Letter/A4 page) instead of a fixed point value, so it stays
+        # meaningful on much larger or smaller page sizes.
+        row_tolerance = page_height * 0.004 if page_height and page_height > 0 else 3.0
 
         grid_ids: set[int] = set()
         for p in candidates:

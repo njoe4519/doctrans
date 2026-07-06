@@ -870,8 +870,13 @@ class Typesetting:
         shrinking" treatment as a big title just means they no longer fit
         their original one-line box at the larger uniform_scale and wrap
         awkwardly instead -- worse than the undersized-heading problem this
-        is meant to fix. 14pt is a conservative cut well above typical body
-        (9-11pt) and typical section-header (11-13pt) sizes."""
+        is meant to fix.
+
+        Threshold is relative to this document's own body-text font size
+        (computed in preprocess_document), not a fixed point size -- a fixed
+        cut like 14pt only works for documents whose body text happens to be
+        the 9-11pt this was tuned against; a document set in 18pt body text
+        would have every paragraph misclassified as a prominent title."""
         if paragraph.layout_label != "title":
             return False
         font_size = (
@@ -879,17 +884,33 @@ class Typesetting:
             if (paragraph.pdf_style and paragraph.pdf_style.font_size)
             else 0.0
         )
-        return font_size > 14.0
+        body_font_size = getattr(self, "_body_font_size", 11.0)
+        return font_size > body_font_size * 1.3
 
     def preprocess_document(self, document: il_version_1.Document, pbar):
         """预处理文档，获取每个段落的最优缩放因子，不执行实际排版"""
-        all_scales: list[float] = []
         all_paragraphs: list[il_version_1.PdfParagraph] = []
         # (paragraph, page, typesetting_units) cached from the first pass so
         # the second pass below can estimate real rendered heights without
         # re-parsing every paragraph's font/character data.
         paragraph_context: list[tuple] = []
         self._estimated_heights: dict[int, float] = {}
+
+        # Document-specific body-text font-size baseline for
+        # _is_prominent_title, so the "is this a big display heading" cut
+        # scales with this document's own text instead of an absolute point
+        # size tuned against one particular font choice.
+        body_font_sizes = [
+            p.pdf_style.font_size
+            for page in document.page
+            for p in page.pdf_paragraph
+            if p.layout_label in ("text", "plain text", "paragraph_hybrid")
+            and p.pdf_style
+            and p.pdf_style.font_size
+        ]
+        self._body_font_size = (
+            statistics.median(body_font_sizes) if body_font_sizes else 11.0
+        )
 
         for page in document.page:
             pbar.advance()
@@ -913,8 +934,11 @@ class Typesetting:
                             fonts[xobj.xobj_id][font.font_id] = font
 
             # 处理每个段落
+            page_scales: list[float] = []
+            page_paragraphs: list[il_version_1.PdfParagraph] = []
             for paragraph in page.pdf_paragraph:
                 all_paragraphs.append(paragraph)
+                page_paragraphs.append(paragraph)
                 unit_count = 0
                 typesetting_units = []
                 try:
@@ -939,38 +963,46 @@ class Typesetting:
                     paragraph.optimal_scale = 1.0
 
                 if paragraph.optimal_scale is not None:
-                    all_scales.extend([paragraph.optimal_scale] * unit_count)
+                    page_scales.extend([paragraph.optimal_scale] * unit_count)
                 paragraph_context.append((paragraph, page, typesetting_units))
 
-        # 获取缩放因子的众数
-        if all_scales:
-            try:
-                modes = statistics.multimode(all_scales)
-                mode_scale = min(modes)
-            except statistics.StatisticsError:
-                logger.warning(
-                    "Could not find a mode for paragraph scales. Falling back to median."
-                )
-                mode_scale = statistics.median(all_scales)
-            # Force all paragraphs to use the exact same scale to keep font size synchronized,
-            # while setting a floor of 0.8 to prevent microscopic, unreadable text sizes.
-            # Titles are excluded: the mode is computed across every unit on
-            # the page, so it's dominated by ordinary body text -- forcing a
-            # big, bold heading to that same (usually much smaller) scale is
-            # what made headings render noticeably undersized relative to
-            # the source. A title keeps its own individually-computed
-            # optimal_scale (from _get_optimal_scale above), floored so it
-            # never shrinks as aggressively as the 0.1 floor body/table text
-            # can hit.
-            uniform_scale = max(mode_scale, 0.8)
-            for paragraph in all_paragraphs:
-                if paragraph.optimal_scale is None:
-                    continue
-                if self._is_prominent_title(paragraph):
-                    paragraph.optimal_scale = max(paragraph.optimal_scale, 0.85)
-                else:
-                    paragraph.optimal_scale = uniform_scale
-        else:
+            # 获取缩放因子的众数 -- computed PER PAGE, not across the whole
+            # document. A page with plenty of spare room (translation renders
+            # shorter than the source) must not be forced down to whatever
+            # scale the most cramped page elsewhere in the document needed --
+            # that combination (small forced scale + a box sized for the
+            # source's line count) is exactly what leaves large blank gaps
+            # under each paragraph on otherwise-roomy pages.
+            if page_scales:
+                try:
+                    modes = statistics.multimode(page_scales)
+                    mode_scale = min(modes)
+                except statistics.StatisticsError:
+                    logger.warning(
+                        "Could not find a mode for paragraph scales. Falling back to median."
+                    )
+                    mode_scale = statistics.median(page_scales)
+                # Force all paragraphs on this page to use the exact same
+                # scale to keep font size synchronized, while setting a floor
+                # of 0.8 to prevent microscopic, unreadable text sizes.
+                # Titles are excluded: the mode is computed across every unit
+                # on the page, so it's dominated by ordinary body text --
+                # forcing a big, bold heading to that same (usually much
+                # smaller) scale is what made headings render noticeably
+                # undersized relative to the source. A title keeps its own
+                # individually-computed optimal_scale (from _get_optimal_scale
+                # above), floored so it never shrinks as aggressively as the
+                # 0.1 floor body/table text can hit.
+                uniform_scale = max(mode_scale, 0.8)
+                for paragraph in page_paragraphs:
+                    if paragraph.optimal_scale is None:
+                        continue
+                    if self._is_prominent_title(paragraph):
+                        paragraph.optimal_scale = max(paragraph.optimal_scale, 0.85)
+                    else:
+                        paragraph.optimal_scale = uniform_scale
+
+        if not all_paragraphs:
             logger.error(
                 "document_scales is empty, there seems no paragraph in this PDF"
             )
@@ -1390,6 +1422,8 @@ class Typesetting:
         ):
             self.add_watermark(page)
         try:
+            page_height = page.cropbox.box.y2 - page.cropbox.box.y
+
             def _looks_rotated(p) -> bool:
                 # A paragraph box far taller than it is wide is almost always
                 # rotated/vertical text (e.g. a sidebar watermark running
@@ -1415,13 +1449,17 @@ class Typesetting:
                 reverse=True
             )
 
-            # 1. Group paragraphs into rows based on top Y coordinate proximity (tolerance < 3.0pt)
+            # 1. Group paragraphs into rows based on top Y coordinate proximity.
+            # Tolerance scales with page height (roughly 3pt on a US-Letter/A4
+            # page) instead of a fixed point value, so it stays meaningful on
+            # much larger or smaller page sizes.
             # Only group into the same row if they are table cells or horizontally overlapping to prevent column cross-contamination
+            row_tolerance = page_height * 0.004 if page_height > 0 else 3.0
             rows = []
             for p in valid_paras:
                 matched_row = None
                 for r in rows:
-                    if abs(r[0].box.y2 - p.box.y2) < 3.0:
+                    if abs(r[0].box.y2 - p.box.y2) < row_tolerance:
                         is_table_cell = (
                             (p.layout_label and "table" in p.layout_label)
                             or (r[0].layout_label and "table" in r[0].layout_label)

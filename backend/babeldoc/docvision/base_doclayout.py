@@ -25,16 +25,24 @@ class YoloResult:
 class YoloBox:
     """Helper class to store detection results from ONNX model."""
 
-    def __init__(self, data=None, xyxy=None, conf=None, cls=None):
+    def __init__(self, data=None, xyxy=None, conf=None, cls=None, reading_order=None):
+        # reading_order: page-level reading-order index from a source that
+        # actually solved for it (e.g. MinerU's `index`, which sequences
+        # text/table/figure blocks the way a human would read them, across
+        # columns). None for detectors (ONNX, RPC) that never compute a
+        # reading order -- callers must fall back to their own ordering
+        # (currently: PDF content-stream draw order) whenever this is None.
         if data is not None:
             self.xyxy = data[:4]
             self.conf = data[-2]
             self.cls = data[-1]
+            self.reading_order = reading_order
             return
         assert xyxy is not None and conf is not None and cls is not None
         self.xyxy = xyxy
         self.conf = conf
         self.cls = cls
+        self.reading_order = reading_order
 
 
 class DocLayoutModel(abc.ABC):

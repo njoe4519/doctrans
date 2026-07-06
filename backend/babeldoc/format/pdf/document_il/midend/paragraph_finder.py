@@ -309,6 +309,30 @@ class ParagraphFinder:
         # 新阶段：设置段落的 renderorder 为所有组成部分中 renderorder 最小的
         self._set_paragraph_render_order(page)
 
+        self._sort_paragraphs_by_reading_order(page)
+
+    def _sort_paragraphs_by_reading_order(self, page: Page):
+        """Re-sequence page.pdf_paragraph by reading_order (see PdfParagraph
+        and base_doclayout.YoloBox) when a layout model actually solved for
+        one (currently only MinerU). Without this, translation order falls
+        back to PDF content-stream draw order (render_order/list order),
+        which is only coincidentally correct reading order for simple
+        single-column pages -- multi-column/table-interleaved pages need a
+        real reading-order signal.
+
+        Only sorts when EVERY paragraph on the page has a reading_order;
+        otherwise leaves page.pdf_paragraph untouched so the default
+        ONNX/RPC path (which never sets reading_order) is byte-for-byte
+        unaffected.
+        """
+        paragraphs = page.pdf_paragraph
+        if not paragraphs or any(p.reading_order is None for p in paragraphs):
+            return
+        # Stable sort: paragraphs split from the same source layout block
+        # (see process_independent_paragraphs) share a reading_order and
+        # keep their existing relative order.
+        paragraphs.sort(key=lambda p: p.reading_order)
+
     def _set_paragraph_render_order(self, page: Page):
         """
         设置段落的 renderorder 为段落所有组成部分中 renderorder 最小的值
@@ -425,6 +449,11 @@ class ParagraphFinder:
             paragraphs.extend(page.pdf_paragraph)
             page.pdf_paragraph = []
 
+        # layout_map is keyed by R-tree candidate id, not PageLayout.id (the
+        # id get_character_layout's Layout wrapper actually carries) -- build
+        # a lookup by the real PageLayout.id to read reading_order back off it.
+        layout_by_id = {layout.id: layout for layout in page.page_layout}
+
         char_areas = [
             (char.visual_bbox.box.x2 - char.visual_bbox.box.x)
             * (char.visual_bbox.box.y2 - char.visual_bbox.box.y)
@@ -494,11 +523,15 @@ class ParagraphFinder:
 
             if is_new_paragraph:
                 current_layout = char_layout
+                source_layout = layout_by_id.get(current_layout.id)
                 current_paragraph = PdfParagraph(
                     pdf_paragraph_composition=[],
                     layout_id=current_layout.id,
                     debug_id=generate_base58_id(),
                     layout_label=current_layout.name,
+                    reading_order=(
+                        source_layout.reading_order if source_layout else None
+                    ),
                 )
                 paragraphs.append(current_paragraph)
 
@@ -874,6 +907,7 @@ class ParagraphFinder:
                         debug_id=generate_base58_id(),
                         layout_label=paragraph.layout_label,
                         layout_id=paragraph.layout_id,
+                        reading_order=paragraph.reading_order,
                     )
                     # 更新原段落
                     paragraph.pdf_paragraph_composition = (
@@ -911,6 +945,7 @@ class ParagraphFinder:
                         debug_id=generate_base58_id(),
                         layout_label=paragraph.layout_label,
                         layout_id=paragraph.layout_id,
+                        reading_order=paragraph.reading_order,
                     )
                     # 更新原段落
                     paragraph.pdf_paragraph_composition = (
