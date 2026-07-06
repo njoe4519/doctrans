@@ -897,8 +897,19 @@ class Typesetting:
         region (a table's last rows can fall outside the region the layout
         model drew around the table), so excluding them by checking for a
         "table"/"formula" label is unreliable -- requiring BOTH sides to be
-        confirmed plain text is the safer, opt-in direction."""
-        return paragraph.layout_label in ("text", "plain text", "paragraph_hybrid")
+        confirmed plain text is the safer, opt-in direction.
+
+        "fallback_line" is included: it's babeldoc's own synthesized layout
+        for character clusters the main layout model didn't classify into
+        any region (see generate_fallback_line_layout_for_page) -- built
+        purely from real text characters, so it can never be a table cell or
+        formula the way a real-but-imprecise layout region can be."""
+        return paragraph.layout_label in (
+            "text",
+            "plain text",
+            "paragraph_hybrid",
+            "fallback_line",
+        )
 
     def preprocess_document(self, document: il_version_1.Document, pbar):
         """预处理文档，获取每个段落的最优缩放因子，不执行实际排版"""
