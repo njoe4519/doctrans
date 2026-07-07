@@ -1598,6 +1598,75 @@ class Typesetting:
                     for p in rows[k]:
                         p.box.y += min_pullup
                         p.box.y2 += min_pullup
+
+            # 4. Final safety clamp: keep flowing content clear of true
+            # page-furniture footers (page number / site URL badge). A real
+            # footer is a short, narrow strip pinned to the very bottom
+            # margin -- unlike content the layout model mislabels
+            # 'abandon' (which spans much of the column width, confirmed
+            # via debug dump on a resume where a real "Interests" section
+            # was mistagged) or a single stray glyph left over from a
+            # rotated watermark (also 'abandon'/'plain text' but too short
+            # to be a real line). Requiring narrow width + short height +
+            # bottom-margin position keeps this from ever matching either
+            # confound, so only a genuine footer badge qualifies. Only the
+            # one lowest overlapping paragraph is nudged, capped to the gap
+            # against the row above it, so this can't cascade into the
+            # multi-paragraph pile-up regressions from earlier attempts.
+            def _is_true_footer(p) -> bool:
+                if not p.layout_label or "abandon" not in p.layout_label:
+                    return False
+                fw = p.box.x2 - p.box.x
+                fh = p.box.y2 - p.box.y
+                return (
+                    fh <= 15.0
+                    and fw <= max(200.0, page_width * 0.3)
+                    and p.box.y2 <= page_height * 0.1
+                )
+
+            page_width = page.cropbox.box.x2 - page.cropbox.box.x
+            footers = {id(p) for p in valid_paras if _is_true_footer(p)}
+            if footers:
+                for k, row in enumerate(rows):
+                    for p in row:
+                        if id(p) in footers:
+                            continue
+                        if len(p.unicode or "") < 4 or (p.box.x2 - p.box.x) < 20.0:
+                            continue
+                        for f in valid_paras:
+                            if id(f) not in footers:
+                                continue
+                            if p.box.x2 < f.box.x or p.box.x > f.box.x2:
+                                continue
+                            if p.box.y < f.box.y2:
+                                cap = (f.box.y2 - p.box.y) + 2.0
+                                for j in range(k - 1, -1, -1):
+                                    found_real_row = False
+                                    for p_upper in rows[j]:
+                                        if id(p_upper) in footers:
+                                            continue
+                                        if len(p_upper.unicode or "") < 4 or (
+                                            p_upper.box.x2 - p_upper.box.x
+                                        ) < 20.0:
+                                            # Stray glyph fragment (e.g. a
+                                            # single leftover character of a
+                                            # rotated watermark) -- not real
+                                            # content to leave a gap against.
+                                            continue
+                                        if not (
+                                            p.box.x2 < p_upper.box.x
+                                            or p.box.x > p_upper.box.x2
+                                        ):
+                                            found_real_row = True
+                                            avail = (p_upper.box.y - p.box.y2) - 2.0
+                                            if avail < cap:
+                                                cap = avail
+                                    if found_real_row:
+                                        break
+                                shift = max(0.0, cap)
+                                if shift > 0.0:
+                                    p.box.y += shift
+                                    p.box.y2 += shift
         except Exception as e:
             logger.warning(
                 f"Failed to adjust paragraph positions on page {page.page_number}: {e}"
