@@ -1626,6 +1626,28 @@ class Typesetting:
 
             page_width = page.cropbox.box.x2 - page.cropbox.box.x
             footers = {id(p) for p in valid_paras if _is_true_footer(p)}
+            # A footer badge is often a decorative shape (e.g. a filled
+            # circle around a page number) drawn as a raw pdf_curve, not
+            # part of any paragraph's text box -- so the paragraph's own
+            # box can understate how far up the visible badge actually
+            # extends (confirmed via drawing dump: a circle reaching
+            # ~7pt above its page-number text was still letting content
+            # sit "clear" by text-bbox alone while visibly cutting through
+            # the badge). Extend each footer's effective top edge to cover
+            # any such shape sitting near it.
+            footer_top = {}
+            for f in valid_paras:
+                if id(f) not in footers:
+                    continue
+                top = f.box.y2
+                for c in page.pdf_curve:
+                    if not c.box:
+                        continue
+                    if c.box.x2 < f.box.x - 5.0 or c.box.x > f.box.x2 + 5.0:
+                        continue
+                    if c.box.y2 <= page_height * 0.15 and c.box.y2 > top:
+                        top = c.box.y2
+                footer_top[id(f)] = top
             if footers:
                 for k, row in enumerate(rows):
                     for p in row:
@@ -1638,8 +1660,9 @@ class Typesetting:
                                 continue
                             if p.box.x2 < f.box.x or p.box.x > f.box.x2:
                                 continue
-                            if p.box.y < f.box.y2:
-                                cap = (f.box.y2 - p.box.y) + 2.0
+                            f_top = footer_top[id(f)]
+                            if p.box.y < f_top:
+                                cap = (f_top - p.box.y) + 2.0
                                 for j in range(k - 1, -1, -1):
                                     found_real_row = False
                                     for p_upper in rows[j]:
