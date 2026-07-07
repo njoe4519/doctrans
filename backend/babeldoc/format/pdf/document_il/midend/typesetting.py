@@ -1008,7 +1008,12 @@ class Typesetting:
                     mode_scale = statistics.median(page_scales)
                 # Force all paragraphs on this page to use the exact same
                 # scale to keep font size synchronized, while setting a floor
-                # of 0.8 to prevent microscopic, unreadable text sizes.
+                # to prevent microscopic, unreadable text sizes. 0.85 (was
+                # 0.8): a small bump that only ever affects pages already
+                # being shrunk close to the floor -- a page whose mode is
+                # already above 0.85 is completely unaffected, so this can't
+                # make an already-fine page worse, only nudge up the
+                # most-aggressively-shrunk ones a little.
                 # Titles are excluded: the mode is computed across every unit
                 # on the page, so it's dominated by ordinary body text --
                 # forcing a big, bold heading to that same (usually much
@@ -1017,7 +1022,7 @@ class Typesetting:
                 # individually-computed optimal_scale (from _get_optimal_scale
                 # above), floored so it never shrinks as aggressively as the
                 # 0.1 floor body/table text can hit.
-                uniform_scale = max(mode_scale, 0.8)
+                uniform_scale = max(mode_scale, 0.85)
                 for paragraph in page_paragraphs:
                     if paragraph.optimal_scale is None:
                         continue
@@ -1476,7 +1481,6 @@ class Typesetting:
                 key=lambda p: p.box.y2,
                 reverse=True
             )
-
             # 1. Group paragraphs into rows based on top Y coordinate proximity.
             # Tolerance scales with page height (roughly 3pt on a US-Letter/A4
             # page) instead of a fixed point value, so it stays meaningful on
