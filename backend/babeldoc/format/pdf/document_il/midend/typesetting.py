@@ -2164,6 +2164,29 @@ class Typesetting:
                                     char_unicode,
                                 ),
                                 original_font=font,
+                                # NOTE (investigated, not applied): this is
+                                # `style.font_size - 2.0`, an undocumented
+                                # flat 2pt cut on every translated
+                                # character (added in db81bb0, no stated
+                                # reason). Confirmed root cause of
+                                # translated text looking smaller than the
+                                # source. Removing it is NOT safe as a
+                                # standalone change though: on dense pages
+                                # (academic papers with tables/formulas/
+                                # footnotes, 2-column resumes) some
+                                # paragraphs then need 2-3x their original
+                                # box height, e.g. one confirmed case
+                                # needing 166.9pt of extra room with only
+                                # a few points of real slack above it --
+                                # far more than any local row-nudge can
+                                # supply, so it collides with a footnote
+                                # sitting in its path. Fixing that needs
+                                # genuine page-level reflow (shrink/move
+                                # other content to make room), not a
+                                # per-case patch like the footer fixes
+                                # above -- out of scope for a same-night
+                                # change. Left at -2.0 until that redesign
+                                # happens.
                                 font_size=max(4.0, style.font_size - 2.0),
                                 style=style,
                                 xobj_id=paragraph.xobj_id,
