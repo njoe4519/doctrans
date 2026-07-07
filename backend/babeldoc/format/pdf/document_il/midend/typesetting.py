@@ -1505,9 +1505,47 @@ class Typesetting:
                 else:
                     rows.append([p])
 
+            # True footers (page number / site URL badge) are fixed page
+            # furniture, not flowing content -- computed up front so
+            # push-down below can leave these rows exactly where they
+            # are, instead of dragging them down whenever content above
+            # overflows (confirmed: the page-number circle is a raw
+            # pdf_curve that never moves, so pushing its paragraph away
+            # visually detaches the "02" from its own badge -- the
+            # original, long-standing "footer gets dragged down" bug from
+            # earlier in this project, which got more visible once body
+            # text was allowed to run at full size and needs more room).
+            page_width = page.cropbox.box.x2 - page.cropbox.box.x
+
+            def _is_true_footer(p) -> bool:
+                if not p.layout_label or "abandon" not in p.layout_label:
+                    return False
+                fw = p.box.x2 - p.box.x
+                fh = p.box.y2 - p.box.y
+                return (
+                    fh <= 15.0
+                    # Real body paragraphs run ~85-90% of the column
+                    # width; a footer badge (page number + short site/
+                    # booklet title) sits well under that. A flat 200pt
+                    # cap was too tight -- confirmed via debug dump that
+                    # this same footer paragraph varies between ~150 and
+                    # ~232pt wide across otherwise-identical runs
+                    # (translation-dependent merging of the page-number
+                    # and title runs into one paragraph), so a threshold
+                    # sitting right at 200 flips unpredictably. 65% of
+                    # page width comfortably covers that variance while
+                    # staying well under real body-paragraph width.
+                    and fw <= page_width * 0.65
+                    and p.box.y2 <= page_height * 0.1
+                )
+
+            footers = {id(p) for p in valid_paras if _is_true_footer(p)}
+
             # 2. Sweep rows top-to-bottom and shift them downwards to resolve overlaps
             estimated_heights = getattr(self, "_estimated_heights", {})
             for k in range(1, len(rows)):
+                if all(id(p) in footers for p in rows[k]):
+                    continue
                 max_shift = 0.0
                 for p_lower in rows[k]:
                     for j in range(k):
@@ -1600,32 +1638,12 @@ class Typesetting:
                         p.box.y2 += min_pullup
 
             # 4. Final safety clamp: keep flowing content clear of true
-            # page-furniture footers (page number / site URL badge). A real
-            # footer is a short, narrow strip pinned to the very bottom
-            # margin -- unlike content the layout model mislabels
-            # 'abandon' (which spans much of the column width, confirmed
-            # via debug dump on a resume where a real "Interests" section
-            # was mistagged) or a single stray glyph left over from a
-            # rotated watermark (also 'abandon'/'plain text' but too short
-            # to be a real line). Requiring narrow width + short height +
-            # bottom-margin position keeps this from ever matching either
-            # confound, so only a genuine footer badge qualifies. Only the
-            # one lowest overlapping paragraph is nudged, capped to the gap
-            # against the row above it, so this can't cascade into the
-            # multi-paragraph pile-up regressions from earlier attempts.
-            def _is_true_footer(p) -> bool:
-                if not p.layout_label or "abandon" not in p.layout_label:
-                    return False
-                fw = p.box.x2 - p.box.x
-                fh = p.box.y2 - p.box.y
-                return (
-                    fh <= 15.0
-                    and fw <= max(200.0, page_width * 0.3)
-                    and p.box.y2 <= page_height * 0.1
-                )
-
-            page_width = page.cropbox.box.x2 - page.cropbox.box.x
-            footers = {id(p) for p in valid_paras if _is_true_footer(p)}
+            # page-furniture footers -- 'footers'/'_is_true_footer' are
+            # computed above, before step 2, so push-down can already
+            # leave these rows untouched. Only the one lowest overlapping
+            # paragraph is nudged, capped to the gap against the row
+            # above it, so this can't cascade into the multi-paragraph
+            # pile-up regressions from earlier attempts.
             # A footer badge is often a decorative shape (e.g. a filled
             # circle around a page number) drawn as a raw pdf_curve, not
             # part of any paragraph's text box -- so the paragraph's own
@@ -1661,8 +1679,23 @@ class Typesetting:
                             if p.box.x2 < f.box.x or p.box.x > f.box.x2:
                                 continue
                             f_top = footer_top[id(f)]
-                            if p.box.y < f_top:
-                                cap = (f_top - p.box.y) + 2.0
+                            # Use p's real estimated bottom, not its
+                            # nominal box.y -- a paragraph that renders
+                            # taller than its box (e.g. a bigger font
+                            # needing an extra line) overflows downward
+                            # from the box's top, so the nominal box.y
+                            # understates how far down the actual text
+                            # reaches. Confirmed visually: raising the
+                            # translated font size made this exact
+                            # paragraph wrap to 2 lines, and the clamp
+                            # (computed off nominal box.y) left its real
+                            # second line still crossing the footer badge.
+                            p_height = estimated_heights.get(
+                                id(p), p.box.y2 - p.box.y
+                            )
+                            p_real_bottom = p.box.y2 - p_height
+                            if p_real_bottom < f_top:
+                                cap = (f_top - p_real_bottom) + 2.0
                                 for j in range(k - 1, -1, -1):
                                     found_real_row = False
                                     for p_upper in rows[j]:
